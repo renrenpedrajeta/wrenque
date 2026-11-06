@@ -1,0 +1,45 @@
+{
+  "name": "wrenqueue",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test:rankings": "tsx app/wrenque/ranking.acceptance.ts",
+    "test:history": "tsx app/wrenque/history.acceptance.ts",
+    "test:fixes": "tsx app/wrenque/fixes.acceptance.ts",
+    "test:match-history": "tsx app/wrenque/match-history.acceptance.ts",
+    "test:add-game-ranked": "tsx app/wrenque/add-game-ranked.acceptance.ts",
+    "test:leaderboard-themes": "tsx app/wrenque/leaderboard-themes.acceptance.ts",
+    "test:waiting": "tsx app/wrenque/waiting.acceptance.ts",
+    "test:display": "tsx app/wrenque/display.acceptance.ts",
+    "test:fit-text": "tsx app/wrenque/fit-text.acceptance.ts",
+    "test:skill": "tsx app/wrenque/skill.acceptance.ts",
+    "test:autofill-skills": "tsx app/wrenque/autofill-skills.acceptance.ts",
+    "test:pikol-score": "tsx app/wrenque/pikol-score.acceptance.ts",
+    "test:voice-announcer": "tsx app/wrenque/voice-announcer.acceptance.ts",
+    "test:king-queen": "tsx app/wrenque/king-queen.acceptance.ts",
+    "test:king-queen-availability": "tsx app/wrenque/king-queen-availability.acceptance.ts",
+    "test:king-queen-initialization": "tsx app/wrenque/king-queen-initialization.acceptance.ts",
+    "test:king-queen-removal": "tsx app/wrenque/king-queen-removal.acceptance.ts"
+  },
+  "dependencies": {
+    "next": "16.3.7",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.3.7",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}

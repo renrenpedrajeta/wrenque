@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/* The WrenQue design system lives in app/wrenque/wrenque-theme.css, scoped to
+   `.wq-root`. Tailwind only processes `@theme` inside this Tailwind entry
+   stylesheet, so the app declares its tokens on `.wq-root` but registers the
+   utilities here (mirroring `.imp-root`). Referencing the scoped variables
+   keeps the palette defined in exactly one place and resolved at runtime inside
+   `.wq-root`. `bg-wq-green`, `text-wq-ink-soft`, `font-wq-mono`, etc. all
+   compile from this block. */
+html {
+  overflow-x: clip;
+}
+
+@theme static inline {
+  --color-wq-navy: var(--wq-navy);
+  --color-wq-navy-deep: var(--wq-navy-deep);
+  --color-wq-navy-soft: var(--wq-navy-soft);
+  --color-wq-sidebar-ink: var(--wq-sidebar-ink);
+
+  --color-wq-bg: var(--wq-bg);
+  --color-wq-surface: var(--wq-surface);
+  --color-wq-surface-soft: var(--wq-surface-soft);
+
+  --color-wq-ink: var(--wq-ink);
+  --color-wq-ink-soft: var(--wq-ink-soft);
+  --color-wq-ink-mute: var(--wq-ink-mute);
+
+  --color-wq-border: var(--wq-border);
+  --color-wq-border-strong: var(--wq-border-strong);
+
+  --color-wq-purple: var(--wq-purple);
+  --color-wq-purple-deep: var(--wq-purple-deep);
+  --color-wq-purple-soft: var(--wq-purple-soft);
+
+  --color-wq-green: var(--wq-green);
+  --color-wq-green-deep: var(--wq-green-deep);
+  --color-wq-green-soft: var(--wq-green-soft);
+
+  --color-wq-mustard: var(--wq-mustard);
+  --color-wq-mustard-deep: var(--wq-mustard-deep);
+  --color-wq-mustard-soft: var(--wq-mustard-soft);
+
+  --color-wq-gold: var(--wq-gold);
+
+  --font-wq-sans: var(--wq-font-sans);
+  --font-wq-mono: var(--wq-font-mono);
+}

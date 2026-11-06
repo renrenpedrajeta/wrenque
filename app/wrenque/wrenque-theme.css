@@ -1,0 +1,887 @@
+/* ==========================================================================
+   WRENQUE — design system.
+
+   Scoped to `.wq-root`, mirroring how `.imp-root` fences the impostor app:
+   every token is redefined on the class so the portfolio palette and theme
+   switcher cannot bleed in, and none of this leaks out.
+
+   Feel target: a polished modern sports-management dashboard. Deep navy
+   sidebar, cool off-white workspace, purple as the action colour, white
+   rounded cards with subtle borders and shadows. Team A wins are forest
+   green (#3F8F5F), Team B wins are mustard (#D9A441) — those two are
+   requirements, not suggestions; they are defined once here.
+   ========================================================================== */
+
+.wq-root {
+  /* ---- SURFACES -------------------------------------------------------- */
+  --wq-navy: #151b36;
+  --wq-navy-deep: #0e1328;
+  --wq-navy-soft: #1e2644;
+  --wq-sidebar-ink: #a7b0c9;
+  --wq-sidebar-ink-strong: #ffffff;
+  --wq-sidebar-line: rgb(255 255 255 / 0.09);
+
+  --wq-bg: #f3f4f9;
+  --wq-surface: #ffffff;
+  --wq-surface-soft: #fafbfe;
+
+  /* ---- INK -------------------------------------------------------------- */
+  --wq-ink: #1b2036;
+  --wq-ink-soft: #565d76;
+  --wq-ink-mute: #8b91a6;
+
+  /* ---- BORDERS ---------------------------------------------------------- */
+  --wq-border: #e7e9f0;
+  --wq-border-strong: #d5d9e6;
+
+  /* ---- ACCENTS ---------------------------------------------------------- */
+  --wq-purple: #6c4cf1;
+  --wq-purple-deep: #5a3ad9;
+  --wq-purple-soft: #ede9fe;
+
+  /* Team A wins — required colour, do not substitute. */
+  --wq-green: #3f8f5f;
+  --wq-green-deep: #32754e;
+  --wq-green-soft: #e3f1e8;
+
+  /* Team B wins — required colour, do not substitute. */
+  --wq-mustard: #d9a441;
+  --wq-mustard-deep: #bd8c2f;
+  --wq-mustard-soft: #fbf0d9;
+
+  --wq-gold: #e5b54a;
+
+  /* ---- DEPTH ------------------------------------------------------------ */
+  --wq-shadow-sm: 0 1px 2px rgb(21 27 54 / 0.05);
+  --wq-shadow-md: 0 1px 2px rgb(21 27 54 / 0.04), 0 8px 20px rgb(21 27 54 / 0.06);
+
+  /* ---- SHAPE ------------------------------------------------------------ */
+  --wq-radius-sm: 0.625rem;
+  --wq-radius: 0.875rem;
+  --wq-radius-lg: 1.25rem;
+
+  /* ---- TYPE ------------------------------------------------------------- */
+  --wq-font-sans: var(
+    --font-geist-sans,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif
+  );
+  --wq-font-mono: var(
+    --font-geist-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace
+  );
+
+  --wq-dur-fast: 120ms;
+
+  color: var(--wq-ink);
+  background-color: var(--wq-bg);
+  font-family: var(--wq-font-sans);
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+/* Restore predictable ink on anchors — the card body inherits nothing from the
+   portfolio's violet-on-hover links. */
+.wq-root a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--wq-purple);
+  outline-offset: 3px;
+  border-radius: var(--wq-radius-sm);
+}
+
+@layer components {
+  /* ---- SIDEBAR ---------------------------------------------------------- */
+  .wq-sidebar {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--wq-navy);
+    color: var(--wq-sidebar-ink);
+  }
+
+  .wq-sidebar-line {
+    height: 1px;
+    background-color: var(--wq-sidebar-line);
+  }
+
+  .wq-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: var(--wq-radius-sm);
+    color: var(--wq-sidebar-ink);
+    text-decoration: none;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    transition:
+      background-color var(--wq-dur-fast) ease,
+      color var(--wq-dur-fast) ease;
+  }
+
+  .wq-nav-item:hover {
+    background-color: rgb(255 255 255 / 0.06);
+    color: var(--wq-sidebar-ink-strong);
+  }
+
+  .wq-nav-item[data-active="true"] {
+    background-color: var(--wq-purple);
+    color: var(--wq-sidebar-ink-strong);
+    box-shadow: 0 8px 18px rgb(108 76 241 / 0.32);
+  }
+
+  /* ---- CARD ------------------------------------------------------------- */
+  .wq-card {
+    background-color: var(--wq-surface);
+    border: 1px solid var(--wq-border);
+    border-radius: var(--wq-radius-lg);
+    box-shadow: var(--wq-shadow-sm);
+  }
+
+  /* Admin-only: the Game Queue card while its queue is being shown on a
+     player-facing display. Required green (#3F8F5F) border + a soft halo. */
+  .wq-shared {
+    border-color: var(--wq-green);
+    box-shadow: 0 0 0 3px rgb(63 143 95 / 0.18), var(--wq-shadow-sm);
+  }
+
+  /* ---- TYPE ------------------------------------------------------------- */
+  .wq-eyebrow {
+    font-family: var(--wq-font-mono);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--wq-ink-mute);
+  }
+
+  .wq-title {
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    color: var(--wq-ink);
+  }
+
+  /* ---- BADGES ----------------------------------------------------------- */
+  .wq-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+
+  .wq-badge-live {
+    background-color: var(--wq-green-soft);
+    color: var(--wq-green-deep);
+  }
+
+  .wq-badge-idle {
+    background-color: #eceef5;
+    color: var(--wq-ink-soft);
+  }
+
+  .wq-badge-soft {
+    background-color: var(--wq-purple-soft);
+    color: var(--wq-purple-deep);
+  }
+
+  .wq-live-dot {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 999px;
+    background-color: var(--wq-green);
+    box-shadow: 0 0 0 3px rgb(63 143 95 / 0.18);
+  }
+
+  /* ---- SKILL LEVELS ----------------------------------------------------- */
+  .wq-skill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    color: #262b33;
+    white-space: nowrap;
+  }
+
+  .wq-skill-beginner {
+    background-color: #f2e3a0;
+  }
+
+  .wq-skill-novice {
+    background-color: #b8d8b8;
+  }
+
+  .wq-skill-high-novice {
+    background-color: #afcbe8;
+  }
+
+  .wq-skill-lower-intermediate {
+    background-color: #b99a82;
+  }
+
+  .wq-skill-advanced-intermediate {
+    color: #ffffff;
+    background-color: #34383f;
+  }
+
+  .wq-skill-advanced {
+    background-color: #e8a0a0;
+  }
+
+  .wq-skill-btn {
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition:
+      opacity var(--wq-dur-fast) ease,
+      box-shadow var(--wq-dur-fast) ease;
+  }
+
+  .wq-skill-btn:not(.is-selected) {
+    opacity: 0.55;
+  }
+
+  .wq-skill-btn:not(.is-selected):hover {
+    opacity: 0.85;
+  }
+
+  .wq-skill-btn.is-selected {
+    box-shadow:
+      0 0 0 2px #ffffff,
+      0 0 0 4px var(--wq-ink);
+  }
+
+  .wq-skill-btn:focus-visible {
+    outline: 2px solid var(--wq-ink);
+    outline-offset: 2px;
+  }
+
+  /* ---- BUTTONS ---------------------------------------------------------- */
+  .wq-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.875rem;
+    border: 1px solid transparent;
+    border-radius: var(--wq-radius-sm);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    cursor: pointer;
+    text-decoration: none;
+    transition:
+      background-color var(--wq-dur-fast) ease,
+      border-color var(--wq-dur-fast) ease,
+      color var(--wq-dur-fast) ease;
+  }
+
+  .wq-btn-primary {
+    background-color: var(--wq-purple);
+    border-color: var(--wq-purple);
+    color: #ffffff;
+  }
+
+  .wq-btn-primary:hover {
+    background-color: var(--wq-purple-deep);
+    border-color: var(--wq-purple-deep);
+    color: #ffffff;
+  }
+
+  .wq-btn-ghost {
+    background-color: var(--wq-surface);
+    border-color: var(--wq-border-strong);
+    color: var(--wq-ink);
+  }
+
+  .wq-btn-ghost:hover {
+    background-color: var(--wq-bg);
+    color: var(--wq-ink);
+  }
+
+  .wq-btn-soft {
+    background-color: var(--wq-purple-soft);
+    color: var(--wq-purple-deep);
+  }
+
+  .wq-btn-soft:hover {
+    background-color: #e2dcfd;
+    color: var(--wq-purple-deep);
+  }
+
+  .wq-btn-green {
+    background-color: var(--wq-green);
+    border-color: var(--wq-green);
+    color: #ffffff;
+  }
+
+  .wq-btn-green:hover {
+    background-color: var(--wq-green-deep);
+    border-color: var(--wq-green-deep);
+    color: #ffffff;
+  }
+
+  .wq-btn-mustard {
+    background-color: var(--wq-mustard);
+    border-color: var(--wq-mustard);
+    color: #3a2c07;
+  }
+
+  .wq-btn-mustard:hover {
+    background-color: var(--wq-mustard-deep);
+    border-color: var(--wq-mustard-deep);
+    color: #3a2c07;
+  }
+
+  .wq-btn-link {
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--wq-ink-soft);
+    padding-inline: 0.375rem;
+  }
+
+  .wq-btn-link:hover {
+    color: var(--wq-ink);
+    text-decoration: underline;
+    background-color: transparent;
+  }
+
+  .wq-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    filter: saturate(0.6);
+  }
+
+  .wq-btn:disabled:hover {
+    filter: saturate(0.6);
+    opacity: 0.55;
+  }
+
+  /* Match result buttons — required colours, white text. */
+  .wq-btn-win-a {
+    background-color: var(--wq-green);
+    border-color: var(--wq-green);
+    color: #ffffff;
+  }
+
+  .wq-btn-win-a:hover {
+    background-color: var(--wq-green-deep);
+    border-color: var(--wq-green-deep);
+    color: #ffffff;
+  }
+
+  .wq-btn-win-b {
+    background-color: var(--wq-mustard);
+    border-color: var(--wq-mustard);
+    color: #ffffff;
+  }
+
+  .wq-btn-win-b:hover {
+    background-color: var(--wq-mustard-deep);
+    border-color: var(--wq-mustard-deep);
+    color: #ffffff;
+  }
+
+  /* ---- FORM CONTROLS ------------------------------------------------------ */
+  .wq-select {
+    width: 100%;
+    border: 1px solid var(--wq-border-strong);
+    border-radius: var(--wq-radius-sm);
+    background-color: var(--wq-surface);
+    color: var(--wq-ink);
+    padding: 0.5rem 0.75rem;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    cursor: pointer;
+    outline: none;
+    transition: border-color var(--wq-dur-fast) ease;
+  }
+
+  .wq-select:focus-visible {
+    border-color: var(--wq-purple);
+  }
+
+  /* ---- TEAM PANELS ------------------------------------------------------ */
+  .wq-team {
+    border: 1px solid var(--wq-border);
+    border-radius: var(--wq-radius);
+    background-color: var(--wq-surface-soft);
+  }
+
+  .wq-team-a {
+    border-top: 2px solid var(--wq-green);
+  }
+
+  .wq-team-b {
+    border-top: 2px solid var(--wq-mustard);
+  }
+
+  .wq-team-label {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .wq-team-a .wq-team-label {
+    color: var(--wq-green-deep);
+  }
+
+  .wq-team-b .wq-team-label {
+    color: var(--wq-mustard-deep);
+  }
+
+  /* ---- TABLES ----------------------------------------------------------- */
+  .wq-th {
+    text-align: left;
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--wq-border);
+    font-family: var(--wq-font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--wq-ink-mute);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .wq-td {
+    padding: 0.75rem 0.875rem;
+    border-bottom: 1px solid var(--wq-border);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .wq-row:last-child .wq-td {
+    border-bottom: 0;
+  }
+
+  /* ---- RANKING TIE-BREAK NOTES ------------------------------------------
+     A small, secondary chip that explains why a player sits where it does
+     inside a tie group. It never changes the layout of the surrounding cell
+     and truncates gracefully on narrow screens. */
+  .wq-rank-name {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    max-width: 100%;
+  }
+
+  .wq-tiebreak {
+    flex: none;
+    display: inline-block;
+    padding: 0.1rem 0.4rem;
+    border: 1px solid var(--wq-border);
+    border-radius: 999px;
+    background-color: var(--wq-surface-soft);
+    font-family: var(--wq-font-mono);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.5;
+    color: var(--wq-ink-mute);
+    white-space: nowrap;
+  }
+
+  /* ---- LEADERBOARD SCREENSHOT BOARD ------------------------------------
+     Colours arrive as `--lb-*` custom properties set inline from the theme
+     config in `lib/leaderboard-themes.ts`; nothing here is tied to a fixed
+     palette, so the five themes share one stylesheet. */
+  .wq-lb {
+    --lb-col-rank: 2.75rem;
+    --lb-col-stat: 3.25rem;
+    --lb-col-rate: 4.25rem;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--lb-border);
+    border-radius: 1.5rem;
+    background-color: var(--lb-surface);
+    background-image: var(--lb-surface-image);
+    color: var(--lb-ink);
+    box-shadow: 0 24px 60px rgb(21 27 54 / 0.14);
+  }
+
+  .wq-lb__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    padding: 1.5rem 1.5rem 1.25rem;
+    border-bottom: 1px solid var(--lb-border);
+  }
+
+  .wq-lb__headmain {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .wq-lb__eyebrow {
+    font-family: var(--wq-font-mono);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--lb-ink-mute);
+  }
+
+  .wq-lb__title {
+    margin-top: 0.4rem;
+    font-family: var(--lb-title-font);
+    font-size: 1.875rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    color: var(--lb-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .wq-lb__meta {
+    margin-top: 0.4rem;
+    font-size: 0.8125rem;
+    color: var(--lb-ink-soft);
+  }
+
+  .wq-lb__chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.65rem;
+    border: 1px solid var(--lb-leader-border);
+    border-radius: 999px;
+    background-color: var(--lb-accent-soft);
+    color: var(--lb-ink);
+    font-family: var(--wq-font-mono);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .wq-lb__cols,
+  .wq-lb__row {
+    display: grid;
+    grid-template-columns:
+      var(--lb-col-rank) minmax(0, 1fr) var(--lb-col-stat)
+      var(--lb-col-stat) var(--lb-col-rate);
+    align-items: center;
+    gap: 0.75rem;
+    padding-inline: 1.5rem;
+  }
+
+  .wq-lb__cols {
+    padding-block: 0.6rem;
+    border-bottom: 1px solid var(--lb-border);
+    font-family: var(--wq-font-mono);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--lb-ink-mute);
+  }
+
+  .wq-lb__cols > span:first-child {
+    text-align: center;
+  }
+
+  .wq-lb__cols > span:nth-child(n + 3) {
+    text-align: right;
+  }
+
+  .wq-lb__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .wq-lb__row {
+    padding-block: 0.8rem;
+    border-bottom: 1px solid var(--lb-border);
+  }
+
+  .wq-lb__row:last-child {
+    border-bottom: 0;
+  }
+
+  .wq-lb__row:nth-child(odd) {
+    background-color: var(--lb-surface-alt);
+  }
+
+  .wq-lb__row[data-rank="1"] {
+    background-color: var(--lb-leader-bg);
+    box-shadow: inset 3px 0 0 var(--lb-leader-border);
+  }
+
+  .wq-lb__rank {
+    justify-self: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    font-family: var(--wq-font-mono);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--lb-ink-mute);
+  }
+
+  .wq-lb__rank[data-podium="gold"] {
+    background-color: var(--lb-gold);
+    color: #2a1e00;
+  }
+
+  .wq-lb__rank[data-podium="silver"] {
+    background-color: var(--lb-silver);
+    color: #1b202b;
+  }
+
+  .wq-lb__rank[data-podium="bronze"] {
+    background-color: var(--lb-bronze);
+    color: #2a1400;
+  }
+
+  .wq-lb__name-wrap {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .wq-lb__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--lb-ink);
+  }
+
+  .wq-lb__crown {
+    flex: none;
+    color: var(--lb-gold);
+  }
+
+  .wq-lb__tiebreak {
+    flex: none;
+    padding: 0.1rem 0.45rem;
+    border: 1px solid var(--lb-border);
+    border-radius: 999px;
+    background-color: var(--lb-surface-alt);
+    font-family: var(--wq-font-mono);
+    font-size: 0.625rem;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--lb-ink-mute);
+    white-space: nowrap;
+  }
+
+  .wq-lb__win,
+  .wq-lb__loss,
+  .wq-lb__rate {
+    justify-self: end;
+    font-family: var(--wq-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9375rem;
+  }
+
+  .wq-lb__win {
+    color: var(--lb-accent);
+    font-weight: 700;
+  }
+
+  .wq-lb__loss {
+    color: var(--lb-ink-soft);
+  }
+
+  .wq-lb__rate {
+    color: var(--lb-ink);
+    font-weight: 700;
+  }
+
+  .wq-lb__empty {
+    padding: 3rem 1.5rem;
+    text-align: center;
+    font-size: 0.9375rem;
+    color: var(--lb-ink-soft);
+  }
+
+  @media (max-width: 480px) {
+    .wq-lb__head {
+      padding-inline: 1.1rem;
+    }
+
+    .wq-lb__title {
+      font-size: 1.5rem;
+    }
+
+    .wq-lb__cols,
+    .wq-lb__row {
+      grid-template-columns: 2.25rem minmax(0, 1fr) 2.5rem 2.5rem 3.5rem;
+      gap: 0.5rem;
+      padding-inline: 1.1rem;
+    }
+
+    .wq-lb__rank {
+      width: 1.75rem;
+      height: 1.75rem;
+      font-size: 0.75rem;
+    }
+
+    .wq-lb__name {
+      font-size: 0.9375rem;
+    }
+  }
+
+  /* ---- THEME PICKER ----------------------------------------------------- */
+  .wq-theme-picker {
+    position: relative;
+  }
+
+  .wq-theme-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+    border: 1px solid var(--wq-border-strong);
+    border-radius: var(--wq-radius-sm);
+    background-color: var(--wq-surface);
+    color: var(--wq-ink);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color var(--wq-dur-fast) ease,
+      border-color var(--wq-dur-fast) ease;
+  }
+
+  .wq-theme-trigger:hover {
+    background-color: var(--wq-bg);
+  }
+
+  .wq-theme-trigger__label {
+    color: var(--wq-ink-soft);
+    font-weight: 500;
+  }
+
+  .wq-theme-trigger__value {
+    color: var(--wq-ink);
+    font-weight: 700;
+  }
+
+  .wq-theme-trigger__chevron {
+    color: var(--wq-ink-mute);
+  }
+
+  .wq-lb-swatch {
+    display: inline-flex;
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    overflow: hidden;
+    border: 1px solid rgb(0 0 0 / 0.12);
+    border-radius: 0.5rem;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25);
+  }
+
+  .wq-lb-swatch > span {
+    flex: 1;
+  }
+
+  .wq-theme-menu {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 0.5rem);
+    left: 0;
+    width: min(20rem, calc(100vw - 2.5rem));
+    padding: 0.4rem;
+    border: 1px solid var(--wq-border);
+    border-radius: var(--wq-radius);
+    background-color: var(--wq-surface);
+    box-shadow: 0 20px 45px rgb(21 27 54 / 0.18);
+  }
+
+  .wq-theme-option {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    padding: 0.5rem 0.55rem;
+    border: 0;
+    border-radius: var(--wq-radius-sm);
+    background-color: transparent;
+    color: var(--wq-ink);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--wq-dur-fast) ease;
+  }
+
+  .wq-theme-option:hover {
+    background-color: var(--wq-bg);
+  }
+
+  .wq-theme-option[data-selected="true"] {
+    background-color: var(--wq-purple-soft);
+  }
+
+  .wq-theme-option__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .wq-theme-option__name {
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--wq-ink);
+  }
+
+  .wq-theme-option__blurb {
+    font-size: 0.75rem;
+    color: var(--wq-ink-mute);
+  }
+
+  .wq-theme-option__check {
+    flex: none;
+    color: var(--wq-purple-deep);
+  }
+}
+
+/* ==========================================================================
+   TAILWIND REGISTRATION — lives in app/globals.css, not here.
+   Tailwind only processes `@theme` inside the stylesheet that imports
+   `tailwindcss` (globals.css). This file therefore declares the scoped
+   `.wq-root` tokens above, and globals.css bridges them into `--color-wq-*`
+   / `--font-wq-*` so `bg-wq-green`, `text-wq-ink-soft`, `border-wq-border`
+   and `font-wq-mono` utilities are generated.
+   ========================================================================== */
