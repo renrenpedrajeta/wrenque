@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import Modal from "@/app/wrenque/components/modal";
 import PlayerSelect from "@/app/wrenque/components/player-select";
@@ -10,6 +10,18 @@ import type { Player, QueuedGame } from "@/app/wrenque/lib/store";
 import type { PlayerOption } from "@/app/wrenque/lib/waiting";
 import { buildPlayerOptions } from "@/app/wrenque/lib/waiting";
 import { generateAutoFill, type AutoFillFilters } from "@/app/wrenque/lib/autofill";
+
+function initialTeamSlots(game: QueuedGame | undefined, team: "A" | "B"): string[] {
+  if (!game) return ["", ""];
+  const assigned = team === "A" ? game.teamA : game.teamB;
+  const vacancies = game.repair?.vacancies ?? [];
+  return ([0, 1] as const).map((slot) => {
+    if (vacancies.some((vacancy) => vacancy.team === team && vacancy.index === slot)) return "";
+    const compactIndex = ([0, 1] as const).filter((index) => index < slot
+      && !vacancies.some((vacancy) => vacancy.team === team && vacancy.index === index)).length;
+    return assigned[compactIndex] ?? "";
+  });
+}
 
 export default function QueueGameModal({
   game,
@@ -29,15 +41,10 @@ export default function QueueGameModal({
   const session = getActiveSession(state);
   const editing = game !== undefined;
 
-  const [teamA, setTeamA] = useState<string[]>([
-    game?.teamA[0] ?? "",
-    game?.teamA[1] ?? "",
-  ]);
-  const [teamB, setTeamB] = useState<string[]>([
-    game?.teamB[0] ?? "",
-    game?.teamB[1] ?? "",
-  ]);
+  const [teamA, setTeamA] = useState<string[]>(() => initialTeamSlots(game, "A"));
+  const [teamB, setTeamB] = useState<string[]>(() => initialTeamSlots(game, "B"));
   const [error, setError] = useState<string | null>(null);
+  const [autoFillLockMode, setAutoFillLockMode] = useState<boolean | null>(null);
   const [filters, setFilters] = useState<AutoFillFilters>({
     beginner: true,
     novice: true,
@@ -47,6 +54,19 @@ export default function QueueGameModal({
     advanced: true,
     ranked: true,
   });
+
+  useEffect(() => {
+    if (autoFillLockMode === null || !session || autoFillLockMode === (session.lockInPartnersEnabled === true)) return;
+    // Discard Auto Fill selections made under the previous mode after React
+    // commits the externally synchronized session update.
+    const timeout = window.setTimeout(() => {
+      setTeamA(["", ""]);
+      setTeamB(["", ""]);
+      setAutoFillLockMode(null);
+      setError(null);
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [autoFillLockMode, session?.lockInPartnersEnabled, session]);
 
   /* Eligible = checked in, not playing, not reserved by a different queued
      game. While editing, the edited game's own four players are exempted so
@@ -108,6 +128,13 @@ export default function QueueGameModal({
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (autoFillLockMode !== null && session && autoFillLockMode !== (session.lockInPartnersEnabled === true)) {
+      setTeamA(["", ""]);
+      setTeamB(["", ""]);
+      setAutoFillLockMode(null);
+      setError("The matchmaking mode changed. Review or regenerate the player selection before saving.");
+      return;
+    }
     if (!isValidSelection) return;
     const input = {
       teamA: [teamA[0]!, teamA[1]!],
@@ -162,6 +189,7 @@ export default function QueueGameModal({
                 const res = generateAutoFill(state, session!, {...filters});
                 if('error' in res){ setError(res.error); return; }
                 setError(null);
+                setAutoFillLockMode(session!.lockInPartnersEnabled === true);
                 setTeamA([res.teamA[0]!, res.teamA[1]!]);
                 setTeamB([res.teamB[0]!, res.teamB[1]!]);
                 setFilters((f) => ({ ...f, ranked: res.ranked }));
@@ -174,7 +202,7 @@ export default function QueueGameModal({
             role="status"
             className="rounded-lg border border-wq-border bg-wq-surface-soft px-3 py-2.5 text-sm leading-5 text-wq-ink-soft"
           >
-            Not enough available players.
+            {editing ? "Not enough available players to complete this game." : "Not enough available players."}
             <span className="mt-0.5 block">
               You need{" "}
               <span className="font-semibold text-wq-ink">

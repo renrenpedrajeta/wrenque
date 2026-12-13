@@ -142,6 +142,21 @@
     box-shadow: 0 8px 18px rgb(108 76 241 / 0.32);
   }
 
+  .wq-nav-signout {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--wq-sidebar-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .wq-nav-signout:hover {
+    background-color: rgb(255 255 255 / 0.06);
+    color: var(--wq-sidebar-ink-strong);
+  }
+
   /* ---- CARD ------------------------------------------------------------- */
   .wq-card {
     background-color: var(--wq-surface);

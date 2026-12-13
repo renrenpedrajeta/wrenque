@@ -159,7 +159,28 @@ check("setup: session with two matches producing a tie-break group", () => {
 
 check("ranking uses unique consecutive positions while preserving tie order", () => {
   const rows = getSessionLeaderboard(getSnapshot(), sid);
-  assertEqual(rows.map((row) => row.name), ["H2", "H1", "H4", "H3"], "order");
+  const session = getSnapshot().sessions.find((candidate) => candidate.id === sid);
+  assert(session, "ranking session remains available");
+  const winningDuration = (playerName: "H1" | "H4") => {
+    const playerId = pid(playerName);
+    const match = session.matches.find(
+      (candidate) => candidate.status === "completed" &&
+        (candidate.winner === "A" ? candidate.teamA : candidate.teamB).includes(playerId),
+    );
+    assert(match?.completedAt, `${playerName} has a completed winning match`);
+    return Date.parse(match.completedAt) - Date.parse(match.startedAt);
+  };
+  const h1Duration = winningDuration("H1");
+  const h4Duration = winningDuration("H4");
+  /* H1 and H4 share the same primary rank. Their winning-match duration is
+     the approved first tie-breaker; only when it is equal should name order
+     decide. The old fixed H1/H4 expectation was flaky when one match crossed
+     a millisecond boundary and H4 correctly had the faster recorded win. */
+  const tieOrder = h1Duration === h4Duration
+    ? ["H1", "H4"]
+    : h1Duration < h4Duration ? ["H1", "H4"] : ["H4", "H1"];
+  const expectedNames = ["H2", ...tieOrder, "H3"];
+  assertEqual(rows.map((row) => row.name), expectedNames, "order follows recorded tie-breaks");
   assertEqual(rows.map((row) => row.rank), [1, 2, 3, 4], "unique consecutive ranks");
   assertEqual(rows.map((row) => row.wins), [2, 1, 1, 0], "wins");
   assertEqual(rows.map((row) => row.losses), [0, 1, 1, 2], "losses");
@@ -173,7 +194,7 @@ check("export rows copy rank, name, wins, losses and format the rate", () => {
   const rows = getSessionLeaderboard(getSnapshot(), sid);
   const exported = buildExportRows(rows);
   assertEqual(exported.map((row) => row.rank), [1, 2, 3, 4], "unique ranks are preserved");
-  assertEqual(exported.map((row) => row.name), ["H2", "H1", "H4", "H3"], "names preserved");
+  assertEqual(exported.map((row) => row.name), rows.map((row) => row.name), "names preserved");
   assertEqual(exported.map((row) => row.wins), [2, 1, 1, 0], "wins preserved");
   assertEqual(exported.map((row) => row.losses), [0, 1, 1, 2], "losses preserved");
   assertEqual(

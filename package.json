@@ -2,6 +2,9 @@
   "name": "wrenqueue",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -24,12 +27,29 @@
     "test:king-queen": "tsx app/wrenque/king-queen.acceptance.ts",
     "test:king-queen-availability": "tsx app/wrenque/king-queen-availability.acceptance.ts",
     "test:king-queen-initialization": "tsx app/wrenque/king-queen-initialization.acceptance.ts",
-    "test:king-queen-removal": "tsx app/wrenque/king-queen-removal.acceptance.ts"
+    "test:king-queen-removal": "tsx app/wrenque/king-queen-removal.acceptance.ts",
+    "test:winners-vs-losers": "tsx app/wrenque/winners-vs-losers.acceptance.ts",
+    "test:lock-in-partners": "tsx app/wrenque/lock-in-partners.acceptance.ts",
+    "test:lock-in-partners-toggle": "tsx app/wrenque/lock-in-partners-toggle.acceptance.ts",
+    "test:venue-authorization": "tsx app/wrenque/server/authorization.acceptance.ts",
+    "test:controller-live": "node supabase/tests/controller-live.acceptance.mjs",
+    "test:invitation-token": "tsx app/wrenque/invitation-token.acceptance.ts",
+    "test:login-challenge": "tsx app/wrenque/login-challenge.acceptance.ts",
+    "test:login-flow": "tsx app/wrenque/login-flow.acceptance.ts",
+    "test:password-policy": "tsx app/wrenque/password-policy.acceptance.ts",
+    "test:player-auth": "tsx app/player/player-auth.acceptance.ts",
+    "test:player-profile": "tsx app/player/player-profile.acceptance.ts",
+    "test:operational-migration": "tsx app/wrenque/operational-migration.acceptance.ts",
+    "test:operational-store": "tsx app/wrenque/operational-store.acceptance.ts",
+    "test:auto-fix-queue": "tsx app/wrenque/auto-fix-queue.acceptance.ts"
   },
   "dependencies": {
-    "next": "16.3.7",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.119.0",
+    "next": "16.4.6",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -37,7 +57,8 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.7",
+    "eslint-config-next": "16.4.6",
+    "supabase": "3.1.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

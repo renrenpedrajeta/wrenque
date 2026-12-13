@@ -3,12 +3,13 @@
 import { useState } from "react";
 
 import AddPlayerModal from "@/app/wrenque/components/add-player-modal";
+import TournamentTeamRegistrationModal from "@/app/wrenque/components/tournament-team-registration-modal";
 import EditPlayerModal from "@/app/wrenque/components/edit-player-modal";
 import { SkillBadge } from "@/app/wrenque/components/skill-select";
 import { PencilIcon, PlusIcon, SearchIcon, UsersIcon } from "@/app/wrenque/components/icons";
 import { useWrenQue } from "@/app/wrenque/hooks/use-wrenque";
 import { getGamesPlayedForPlayer } from "@/app/wrenque/lib/stats";
-import type { Player } from "@/app/wrenque/lib/store";
+import { canJoinOpenPlayQueue, type Player } from "@/app/wrenque/lib/store";
 
 export default function PlayersScreen() {
   const { state, getActiveSession, checkInPlayer, isInSession } = useWrenQue();
@@ -17,6 +18,9 @@ export default function PlayersScreen() {
   const [editing, setEditing] = useState<Player | null>(null);
 
   const active = getActiveSession(state);
+  const tournamentActive = !!active?.tournament;
+  const tournament = active?.tournament?.schemaVersion === 2 ? active.tournament : undefined;
+  const tournamentTeamByPlayer = new Map((tournament?.teams ?? []).flatMap((team) => team.playerIds.map((playerId) => [playerId, team] as const)));
   const lowerQuery = query.trim().toLowerCase();
   const searched = lowerQuery
     ? state.players.filter((player) =>
@@ -38,9 +42,9 @@ export default function PlayersScreen() {
             {active ? ` · ${active.name}` : " · no active session"}
           </p>
         </div>
-        <button type="button" className="wq-btn wq-btn-primary" onClick={() => setAddOpen(true)}>
+        <button type="button" className="wq-btn wq-btn-primary" disabled={active?.tournament?.lifecycle === "round-robin"} onClick={() => setAddOpen(true)}>
           <PlusIcon className="h-4 w-4" />
-          Add player
+          {tournamentActive ? "Add Teams" : "Add player"}
         </button>
       </div>
 
@@ -91,7 +95,9 @@ export default function PlayersScreen() {
                           <SkillBadge level={player.skillLevel} />
                         </td>
                         <td className="wq-td">
-                          {inSession ? (
+                          {tournamentActive ? tournamentTeamByPlayer.has(player.id) ? (
+                            <span className="wq-badge wq-badge-idle">{tournamentTeamByPlayer.get(player.id)!.name}</span>
+                          ) : <span className="text-sm text-wq-ink-mute">Not on a tournament team</span> : inSession ? (
                             <span className="wq-badge wq-badge-idle">In session</span>
                           ) : (
                             <span className="text-sm text-wq-ink-mute">Not checked in</span>
@@ -102,7 +108,7 @@ export default function PlayersScreen() {
                         </td>
                         <td className="wq-td">
                           <div className="flex items-center justify-end gap-2">
-                            {!inSession && active ? (
+                            {canJoinOpenPlayQueue(active, player.id) ? (
                               <button
                                 type="button"
                                 className="wq-btn wq-btn-soft"
@@ -142,17 +148,20 @@ export default function PlayersScreen() {
           </span>
           <h2 className="mt-1 text-base font-bold text-wq-ink">No players yet</h2>
           <p className="max-w-[21rem] text-sm leading-relaxed text-wq-ink-soft">
-            Add your first player with a name and a skill level. They will be
-            ready to check into any session.
+            {tournamentActive
+              ? "Add a tournament team to create and register its two player profiles. Tournament registration will not add players to the Open Play queue."
+              : "Add your first player with a name and a skill level. They will be ready to check into any session."}
           </p>
-          <button type="button" className="wq-btn wq-btn-primary mt-2" onClick={() => setAddOpen(true)}>
+          <button type="button" className="wq-btn wq-btn-primary mt-2" disabled={active?.tournament?.lifecycle === "round-robin"} onClick={() => setAddOpen(true)}>
             <PlusIcon className="h-4 w-4" />
-            Add player
+            {tournamentActive ? "Add Teams" : "Add player"}
           </button>
         </div>
       )}
 
-      {addOpen ? <AddPlayerModal onClose={() => setAddOpen(false)} /> : null}
+      {addOpen ? tournamentActive
+        ? <TournamentTeamRegistrationModal onClose={() => setAddOpen(false)} />
+        : <AddPlayerModal onClose={() => setAddOpen(false)} /> : null}
       {editing ? <EditPlayerModal player={editing} onClose={() => setEditing(null)} /> : null}
     </section>
   );

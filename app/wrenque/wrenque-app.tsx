@@ -16,6 +16,9 @@ import SessionStatus from "@/app/wrenque/components/session-status";
 import StartSessionModal from "@/app/wrenque/components/start-session-modal";
 import SummaryCards from "@/app/wrenque/components/summary-cards";
 import WaitingQueue from "@/app/wrenque/components/waiting-queue";
+import LockInPartners from "@/app/wrenque/components/lock-in-partners";
+import TournamentTeamRegistrationModal from "@/app/wrenque/components/tournament-team-registration-modal";
+import TournamentTeamsPanel from "@/app/wrenque/components/tournament-teams-panel";
 import { KING_QUEEN_AVAILABLE } from "@/app/wrenque/lib/feature-availability";
 import {
   CourtIcon,
@@ -23,6 +26,7 @@ import {
   WrenMarkIcon,
 } from "@/app/wrenque/components/icons";
 import { useWrenQue } from "@/app/wrenque/hooks/use-wrenque";
+import { getServerOperationalMode } from "@/app/wrenque/lib/store";
 
 function StartHero({ onStart }: { onStart: () => void }) {
   return (
@@ -38,8 +42,8 @@ function StartHero({ onStart }: { onStart: () => void }) {
           Start a new open play session
         </h2>
         <p className="mx-auto mt-2 max-w-[26rem] text-sm leading-relaxed text-wq-ink-soft">
-          Create a session, check in players, and build the waiting queue. Every
-          result stays saved in this browser — no account, no setup.
+          Create a session, check in players, and build the waiting queue. Match
+            records remain saved {getServerOperationalMode() ? "to the selected venue" : "in this browser for the selected venue"}.
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-6 text-sm text-wq-ink-soft">
@@ -59,7 +63,7 @@ function StartHero({ onStart }: { onStart: () => void }) {
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#eceef5] text-wq-ink-soft">
             <WrenMarkIcon className="h-4 w-4" />
           </span>
-          Saved locally
+            {getServerOperationalMode() ? "Venue data is server-backed" : "Venue data stays in this browser"}
         </span>
       </div>
       <button type="button" className="wq-btn wq-btn-primary px-6 py-2.5 text-base" onClick={onStart}>
@@ -69,23 +73,32 @@ function StartHero({ onStart }: { onStart: () => void }) {
   );
 }
 
-export default function WrenQueApp() {
+export default function WrenQueApp({ ended }: { ended?: string } = {}) {
   const { state, getActiveSession } = useWrenQue();
   const [startOpen, setStartOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
+  const [tournamentTeamOpen, setTournamentTeamOpen] = useState(false);
 
   const session = getActiveSession(state);
+  const tournamentRegistration = !!session?.tournament;
 
   return (
     <AppShell>
+      {ended && session?.tournamentArchives?.at(-1)?.termination.tournamentId === ended && !session.tournament &&
+        <p role="status" className="rounded-lg border border-wq-border bg-white p-3 text-wq-ink">Tournament ended successfully. Completed results have been preserved.</p>}
       <DashboardHeader
         onStartSession={() => setStartOpen(true)}
         onAddPlayer={() => setAddOpen(true)}
+        onAddTeam={() => setTournamentTeamOpen(true)}
         onEndSession={() => setEndOpen(true)}
+        tournamentRegistration={tournamentRegistration}
       />
 
       {session ? (
+        tournamentRegistration ? (
+          <TournamentTeamsPanel onAddTeam={() => setTournamentTeamOpen(true)} />
+        ) : (
         <>
           <SessionNotice />
           <SummaryCards />
@@ -94,13 +107,17 @@ export default function WrenQueApp() {
             <div className="lg:col-span-2">
               <GameQueue />
             </div>
-            <SessionStatus />
+            <div className="space-y-6">
+              <SessionStatus />
+              {session.lockInPartnersEnabled === true ? <LockInPartners /> : null}
+            </div>
           </div>
           <WaitingQueue onAddPlayer={() => setAddOpen(true)} />
           {KING_QUEEN_AVAILABLE && session.kingQueenEnabled !== false ? <KingQueenQueue /> : null}
           <Rankings />
           <MatchHistory />
         </>
+        )
       ) : (
         <StartHero onStart={() => setStartOpen(true)} />
       )}
@@ -109,6 +126,7 @@ export default function WrenQueApp() {
         <StartSessionModal onClose={() => setStartOpen(false)} />
       ) : null}
       {addOpen ? <AddPlayerModal onClose={() => setAddOpen(false)} /> : null}
+      {tournamentTeamOpen ? <TournamentTeamRegistrationModal onClose={() => setTournamentTeamOpen(false)} /> : null}
       {endOpen ? <EndSessionModal onClose={() => setEndOpen(false)} /> : null}
     </AppShell>
   );

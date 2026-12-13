@@ -1,6 +1,7 @@
 "use client";
 
 import { DownloadIcon } from "@/app/wrenque/components/icons";
+import { getServerOperationalMode } from "@/app/wrenque/lib/store";
 
 export default function SessionNotice() {
   return (
@@ -9,8 +10,9 @@ export default function SessionNotice() {
         <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-wq-green" />
         <p className="text-sm leading-relaxed text-[#3d3558]">
           <span className="font-semibold text-[#2a2340]">Session is active.</span>{" "}
-          Players are in the queue and courts. All data is saved locally in your
-          browser.
+          Players are in the queue and courts. {getServerOperationalMode()
+            ? "Operational data is saved to the selected venue."
+            : "All data is saved locally in your browser."}
         </p>
       </div>
       <button type="button" className="wq-btn wq-btn-soft">

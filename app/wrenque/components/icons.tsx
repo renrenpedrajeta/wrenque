@@ -250,6 +250,39 @@ export function XIcon({ className }: IconProps) {
   );
 }
 
+export function LockIcon({ className }: IconProps) {
+  return base(
+    { className },
+    <>
+      <rect x="5.5" y="10" width="13" height="10" rx="2" />
+      <path d="M8 10V7.5a4 4 0 0 1 8 0V10" />
+      <circle cx="12" cy="13.8" r="1.3" fill="currentColor" stroke="none" />
+      <path d="M12 15v2.2" />
+    </>
+  );
+}
+
+export function LinkIcon({ className }: IconProps) {
+  return base(
+    { className },
+    <>
+      <path d="M10 13.5 8.5 15a3.2 3.2 0 0 1-4.5-4.5l3-3A3.2 3.2 0 0 1 11.5 7" />
+      <path d="m14 10.5 1.5-1.5a3.2 3.2 0 0 1 4.5 4.5l-3 3A3.2 3.2 0 0 1 12.5 17" />
+      <path d="m8.5 15.5 7-7" />
+    </>
+  );
+}
+
+export function UnlockIcon({ className }: IconProps) {
+  return base(
+    { className },
+    <>
+      <rect x="5.5" y="10" width="13" height="10" rx="2" />
+      <path d="M8 10V7.5a4 4 0 0 1 7.6-1.8M17 8h2" />
+    </>
+  );
+}
+
 export function ChevronUpIcon({ className }: IconProps) {
   return base(
     { className },

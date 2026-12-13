@@ -1,4 +1,7 @@
 "use client";
+import { cancelReasons, validPlay, validRules, validFinal, progress, defaultRules, type Rules, type TournamentPlay, type Execution } from "./tournament-play";
+import { roundRobinMatchId, circleSchedule, validSchedule, type Schedule } from "./round-robin";
+
 
 /* ==========================================================================
    WRENQUE — local store.
@@ -15,6 +18,9 @@
 
 import { isKingQueenAvailable } from "@/app/wrenque/lib/feature-availability";
 import { cancelVoiceAnnouncement, normalizeVoiceAnnouncerVoice, type VoiceAnnouncerVoice } from "@/app/wrenque/lib/voice-announcer";
+import { analyzeMigrationSnapshot } from "@/app/wrenque/lib/operational-migration";
+import { storageKeyForVenue } from "@/app/wrenque/lib/venue-storage-scope";
+import { buildAutoFixPlan, createIncompleteGame } from "@/app/wrenque/lib/queue-repair";
 
 export type LegacySkillLevel = 1 | 2 | 3 | 4 | 5;
 export type SkillLevel =
@@ -76,6 +82,67 @@ export type KingQueenTeam = {
   archivedAt?: string;
 };
 
+export type LockInPartner = { id: string; player1Id: string; player2Id: string; locked: boolean };
+
+export type TournamentTeam = {
+  id: string;
+  teamNumber: number;
+  name: string;
+  playerIds: [string, string];
+  createdAt: string;
+};
+
+/** V1 activation stores registration state only. Tournament gameplay is added
+ * in a later phase; absence of this record means Open Play is active. */
+export type TournamentState =
+  | { schemaVersion: 1 | 2; lifecycle: "registration"; teams: TournamentTeam[]; nextTeamNumber: number }
+  | { schemaVersion: 2; lifecycle: "round-robin"; teams: TournamentTeam[]; nextTeamNumber: number; schedule: Schedule; play?: TournamentPlay };
+
+type OfficialTournament = Extract<TournamentState, { lifecycle: "round-robin" }>;
+
+export type TournamentArchive = {
+  tournament: OfficialTournament;
+  name: string;
+  courtCount: number;
+  canceledMatchIds: string[];
+  termination: {
+    tournamentId: string;
+    from: "round-robin";
+    lifecycle: "force-ended" | "completed";
+    completed: number;
+    live: number;
+    remaining: number;
+    at: number;
+    actor: string;
+    venue: string | null;
+    generation: number | null;
+  };
+};
+
+export type TournamentTeamPlayerInput =
+  | { kind: "saved"; playerId: string }
+  | { kind: "new"; name: string; skillLevel: SkillLevel };
+
+export type TournamentTeamInput = {
+  name?: string;
+  player1: TournamentTeamPlayerInput;
+  player2: TournamentTeamPlayerInput;
+};
+
+export type TournamentTeamMutationResult =
+  | { ok: true; team: TournamentTeam }
+  | { ok: false; error: string };
+
+export type QueuedGameRepair = {
+  status: "incomplete" | "unresolved";
+  vacancies: Array<{ team: "A" | "B"; index: 0 | 1 }>;
+  removedPlayerIds: string[];
+  /* Carry Auto Fix's same-run exclusion across a still-incomplete cascade so
+     the next click cannot immediately put an explicitly removed player back. */
+  autoFixExcludedPlayerIds?: string[];
+  reason?: string;
+};
+
 export type KingQueenCourtRotation = {
   courtId: string;
   holderTeamId?: string;
@@ -105,6 +172,11 @@ export type QueuedGame = {
   teamA: string[];
   teamB: string[];
   createdAt: string;
+  /* Queue-entry priorities are captured when players are reserved so a later
+     Auto Fix carryover can restore their original wait claim. */
+  queuePriorityAt?: Record<string, string>;
+  /* Present only while a standard scheduled assignment has open positions. */
+  repair?: QueuedGameRepair;
   /* Ranked/unranked status for this queued game. Defaults to true (ranked). */
   ranked?: boolean;
   /* King & Queen reservations are court-pinned in the existing Game Queue. */
@@ -140,6 +212,16 @@ export type Session = {
   voiceMatchAnnouncerEnabled?: boolean;
   /* Saved announcer selection; sessions without a saved value use Voice 1. */
   voiceMatchAnnouncerVoice?: VoiceAnnouncerVoice;
+  /* Optional current-session performance compatibility for standard Auto Fill.
+     Missing legacy values resolve to Off. */
+  winnersVsLosersEnabled?: boolean;
+  socialMixerEnabled?: boolean;
+  /* Missing legacy values resolve to Off. Partnership records remain stored. */
+  lockInPartnersEnabled?: boolean;
+  lockInPartners?: LockInPartner[];
+  /* Missing legacy value means Tournament Mode is Off. */
+  tournament?: TournamentState;
+  tournamentArchives?: TournamentArchive[];
   /* King & Queen matchmaking can be paused per session without clearing teams
      or rotations. */
   kingQueenEnabled?: boolean;
@@ -184,7 +266,7 @@ export type AppState = {
 };
 
 function isKingQueenEnabled(session: Session | undefined): boolean {
-  return isKingQueenAvailable() && session?.kingQueenEnabled !== false;
+  return isKingQueenAvailable() && session?.kingQueenEnabled !== false && !session?.tournament;
 }
 
 type NewSessionInput = {
@@ -195,6 +277,8 @@ type NewSessionInput = {
 const KEY_PLAYERS = "wq.players";
 const KEY_SESSIONS = "wq.sessions";
 const KEY_ACTIVE = "wq.activeSessionId";
+const KEY_PENDING_OPERATIONAL_INTENT = "wq.pendingOperationalIntent";
+const KEY_ATOMIC_SNAPSHOT_JOURNAL = "wq.atomicSnapshotJournal";
 
 const EMPTY_STATE: AppState = {
   players: [],
@@ -204,6 +288,80 @@ const EMPTY_STATE: AppState = {
 
 const listeners = new Set<() => void>();
 let cache: AppState | null = null;
+let cacheScope: string | null = null;
+
+export type OperationalSyncState = "local" | "saved" | "saving" | "offline" | "conflict" | "unauthorized" | "error" | "review";
+export type OperationalSyncStatus = {
+  mode: "local" | "server";
+  state: OperationalSyncState;
+  venueId?: string;
+  venueName?: string;
+  version: number;
+  pendingCount: number;
+  message?: string;
+};
+
+export type PendingOperationalIntent = {
+  venueId: string;
+  createdAt: string;
+  expectedVersion: number;
+  controllerGeneration: number;
+  operations: Array<{ idempotencyKey: string; operationType: string; snapshot: AppState }>;
+};
+
+type ServerPersistenceWriter = (
+  snapshot: AppState,
+  expectedVersion: number,
+  idempotencyKey: string,
+  operationType: string,
+  controllerGeneration: number,
+) => Promise<
+  | { ok: true; version: number }
+  | { ok: false; state: Exclude<OperationalSyncState, "local" | "saved" | "saving" | "review">; message: string }
+>;
+
+type PendingServerCommit = { idempotencyKey: string; operationType: string; snapshot: AppState };
+type ServerPersistenceContext = {
+  venueId: string;
+  venueName: string;
+  controllerGeneration: number;
+  version: number;
+  actorId?: string;
+  write: ServerPersistenceWriter;
+};
+
+const LOCAL_SYNC_STATUS: OperationalSyncStatus = { mode: "local", state: "local", version: 0, pendingCount: 0 };
+let operationalSyncStatus: OperationalSyncStatus = LOCAL_SYNC_STATUS;
+let serverPersistence: ServerPersistenceContext | null = null;
+let serverCommittedState: AppState | null = null;
+let pendingServerCommits: PendingServerCommit[] = [];
+let recoveredPendingIntent = false;
+let serverWriteBlocked = false;
+let serverWriteInFlight = false;
+
+function notifyListeners(): void {
+  for (const listener of listeners) listener();
+}
+
+function publishOperationalSyncStatus(status: OperationalSyncStatus): void {
+  operationalSyncStatus = status;
+  notifyListeners();
+}
+
+function storageScope(): string | null {
+  if (serverPersistence) return serverPersistence.venueId.toLowerCase();
+  if (typeof document === "undefined") return null;
+  const value = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith("wq-storage-scope="))?.slice("wq-storage-scope=".length);
+  if (!value) return null;
+  try {
+    const decoded = decodeURIComponent(value);
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded) ? decoded.toLowerCase() : null;
+  } catch { return null; }
+}
+
+function storageKey(key: string): string {
+  return storageKeyForVenue(key, storageScope());
+}
 
 /* Cross-tab bridge. Another tab that commits writes the new state to
    localStorage and announces it; either signal reloads that state into this
@@ -219,6 +377,16 @@ function createId(): string {
     return crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function createUuid(): string {
+  if (typeof globalThis.crypto === "undefined") throw new Error("Secure random identifiers are unavailable.");
+  if (typeof globalThis.crypto.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const value = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
 }
 
 function isSkillLevel(value: unknown): value is SkillLevel {
@@ -245,7 +413,7 @@ function clampCourts(value: unknown): number {
 
 function readJson(key: string): unknown {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.localStorage.getItem(storageKey(key));
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -254,7 +422,7 @@ function readJson(key: string): unknown {
 
 function readRaw(key: string): string | null {
   try {
-    return window.localStorage.getItem(key);
+    return window.localStorage.getItem(storageKey(key));
   } catch {
     return null;
   }
@@ -332,26 +500,47 @@ function sanitizeMatch(value: unknown, sessionId: string): Match | null {
 
 function sanitizeQueuedGame(value: unknown, sessionId: string): QueuedGame | null {
   if (!isObject(value)) return null;
+  if (value.repair !== undefined && value.repair !== null && !isObject(value.repair)) return null;
   const teamA = Array.isArray(value.teamA)
-    ? value.teamA.filter((id): id is string => typeof id === "string")
+    ? value.teamA.filter((id): id is string => typeof id === "string" && !!id.trim())
     : [];
   const teamB = Array.isArray(value.teamB)
-    ? value.teamB.filter((id): id is string => typeof id === "string")
+    ? value.teamB.filter((id): id is string => typeof id === "string" && !!id.trim())
     : [];
   const picked = [...teamA, ...teamB];
-  if (teamA.length !== 2 || teamB.length !== 2 || new Set(picked).size !== 4) {
-    return null;
-  }
+  const rawRepair = isObject(value.repair) ? value.repair : null;
+  let repair: QueuedGameRepair | undefined;
+  if (rawRepair) {
+    const rawSlots = Array.isArray(rawRepair.vacancies) ? rawRepair.vacancies : [];
+    const vacancies = rawSlots.flatMap((slot) => {
+      if (!isObject(slot) || (slot.team !== "A" && slot.team !== "B") || (slot.index !== 0 && slot.index !== 1)) return [];
+      return [{ team: slot.team, index: slot.index } as const];
+    });
+    const status = rawRepair.status === "unresolved" ? "unresolved" : rawRepair.status === "incomplete" ? "incomplete" : null;
+    const duplicateSlot = new Set(vacancies.map((slot) => slot.team + ":" + slot.index)).size !== vacancies.length;
+    const teamACount = vacancies.filter((slot) => slot.team === "A").length;
+    const teamBCount = vacancies.filter((slot) => slot.team === "B").length;
+    if (!status || duplicateSlot || vacancies.length + picked.length !== 4 || teamA.length + teamACount !== 2 || teamB.length + teamBCount !== 2 || new Set(picked).size !== picked.length) return null;
+    repair = {
+      status, vacancies,
+      removedPlayerIds: Array.isArray(rawRepair.removedPlayerIds) ? rawRepair.removedPlayerIds.filter((id): id is string => typeof id === "string") : [],
+      autoFixExcludedPlayerIds: Array.isArray(rawRepair.autoFixExcludedPlayerIds) ? rawRepair.autoFixExcludedPlayerIds.filter((id): id is string => typeof id === "string") : undefined,
+      reason: typeof rawRepair.reason === "string" ? rawRepair.reason : undefined,
+    };
+  } else if (teamA.length !== 2 || teamB.length !== 2 || new Set(picked).size !== 4) return null;
+  const createdAt = typeof value.createdAt === "string" ? value.createdAt : new Date().toISOString();
+  const queuePriorityAt = isObject(value.queuePriorityAt)
+    ? Object.fromEntries(Object.entries(value.queuePriorityAt).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+    : undefined;
   return {
     id: typeof value.id === "string" && value.id ? value.id : createId(),
     sessionId:
       typeof value.sessionId === "string" ? value.sessionId : sessionId,
     teamA,
     teamB,
-    createdAt:
-      typeof value.createdAt === "string"
-        ? value.createdAt
-        : new Date().toISOString(),
+    createdAt,
+    queuePriorityAt,
+    repair,
     ranked: typeof value.ranked === "boolean" ? value.ranked : true,
     courtId: typeof value.courtId === "string" ? value.courtId : undefined,
     kingQueenAssignmentId:
@@ -452,7 +641,83 @@ function sanitizeKingQueenRotations(value: unknown, teamIds: Set<string>): KingQ
   });
 }
 
-function sanitizeSessions(value: unknown): Session[] {
+function canceledAtExit(tournament: OfficialTournament): string[] {
+  return tournament.schedule.rounds.flatMap((round, r) => round.games
+    .map((_, g) => roundRobinMatchId(tournament.schedule, r + 1, g + 1))
+    .filter(id => tournament.play?.records[id]?.status !== "completed"));
+}
+
+function readTournamentArchives(raw: unknown): TournamentArchive[] {
+  if (!Array.isArray(raw)) throw new Error("Invalid tournament history.");
+  const ids = new Set<string>();
+  for (const entry of raw as TournamentArchive[]) {
+    const t = entry?.tournament;
+    if (t?.lifecycle !== "round-robin" || !Array.isArray(t.teams) || !validSchedule(t.schedule, t.teams.map(team => team.id)) ||
+        (t.play && !validPlay(t.schedule, t.play, entry.courtCount)) || !Array.isArray(entry.canceledMatchIds) ||
+        entry.termination?.tournamentId !== t.schedule.id || ids.has(t.schedule.id)) throw new Error("Invalid archived tournament.");
+    const canceled = canceledAtExit(t);
+    const counts = progress(t.schedule, t.play);
+    const event = entry.termination;
+    if (event.from !== "round-robin" || event.lifecycle !== (canceled.length ? "force-ended" : "completed") ||
+        event.completed !== counts.completed || event.live !== counts.live || event.remaining !== counts.scheduled ||
+        !Number.isSafeInteger(event.at) || !event.actor || JSON.stringify(entry.canceledMatchIds) !== JSON.stringify(canceled)) {
+      throw new Error("Invalid tournament termination record.");
+    }
+    ids.add(t.schedule.id);
+  }
+  return raw;
+}
+
+function sanitizeTournament(value: unknown, playerIds: Set<string>, courts: number): TournamentState | undefined {
+  if (!isObject(value) || (value.lifecycle !== "registration" && value.lifecycle !== "round-robin")) return undefined;
+  if (value.schemaVersion === 1 && value.lifecycle === "registration") {
+    return { schemaVersion: 2, lifecycle: "registration", teams: [], nextTeamNumber: 1 };
+  }
+  if (value.schemaVersion !== 2 || !Array.isArray(value.teams)) return undefined;
+  const teamIds = new Set<string>();
+  const teamNumbers = new Set<number>();
+  const assignedPlayers = new Set<string>();
+  const teams: TournamentTeam[] = [];
+  for (const rawTeam of value.teams) {
+    if (!isObject(rawTeam) || typeof rawTeam.id !== "string" || !rawTeam.id ||
+        !Number.isSafeInteger(rawTeam.teamNumber) || Number(rawTeam.teamNumber) < 1 ||
+        !Array.isArray(rawTeam.playerIds) || rawTeam.playerIds.length !== 2 ||
+        typeof rawTeam.playerIds[0] !== "string" || typeof rawTeam.playerIds[1] !== "string" ||
+        rawTeam.playerIds[0] === rawTeam.playerIds[1] ||
+        !playerIds.has(rawTeam.playerIds[0]) || !playerIds.has(rawTeam.playerIds[1]) ||
+        teamIds.has(rawTeam.id) || teamNumbers.has(Number(rawTeam.teamNumber)) ||
+        assignedPlayers.has(rawTeam.playerIds[0]) || assignedPlayers.has(rawTeam.playerIds[1])) continue;
+    const teamNumber = Number(rawTeam.teamNumber);
+    teamIds.add(rawTeam.id);
+    teamNumbers.add(teamNumber);
+    assignedPlayers.add(rawTeam.playerIds[0]);
+    assignedPlayers.add(rawTeam.playerIds[1]);
+    teams.push({
+      id: rawTeam.id,
+      teamNumber,
+      name: typeof rawTeam.name === "string" ? rawTeam.name.trim().slice(0, 60) : `Team ${teamNumber}`,
+      playerIds: [rawTeam.playerIds[0], rawTeam.playerIds[1]],
+      createdAt: typeof rawTeam.createdAt === "string" ? rawTeam.createdAt : new Date().toISOString(),
+    });
+  }
+  if (value.lifecycle === "round-robin") {
+    if (teams.length !== value.teams.length || !validSchedule(value.schedule, teams.map(t => t.id))) throw new Error("Invalid saved tournament schedule.");
+    if (value.play !== undefined && !validPlay(value.schedule,value.play,courts)) throw new Error("Invalid persisted tournament results.");
+    return { play: value.play as TournamentPlay | undefined, schemaVersion: 2, lifecycle: "round-robin", teams, nextTeamNumber: Number(value.nextTeamNumber), schedule: value.schedule };
+  }
+  const maxTeamNumber = teams.reduce((max, team) => Math.max(max, team.teamNumber), 0);
+  const requestedNextNumber = Number(value.nextTeamNumber);
+  return {
+    schemaVersion: 2,
+    lifecycle: "registration",
+    teams,
+    nextTeamNumber: Number.isSafeInteger(requestedNextNumber) && requestedNextNumber > maxTeamNumber
+      ? requestedNextNumber
+      : maxTeamNumber + 1,
+  };
+}
+
+function sanitizeSessions(value: unknown, registeredIds: Set<string> = new Set()): Session[] {
   if (!Array.isArray(value)) return [];
   const sessions: Session[] = [];
   for (const raw of value) {
@@ -549,6 +814,12 @@ function sanitizeSessions(value: unknown): Session[] {
       pikolScoreIntegrationEnabled: raw.pikolScoreIntegrationEnabled === true,
       voiceMatchAnnouncerEnabled: raw.voiceMatchAnnouncerEnabled === true,
       voiceMatchAnnouncerVoice: normalizeVoiceAnnouncerVoice(raw.voiceMatchAnnouncerVoice),
+      winnersVsLosersEnabled: raw.winnersVsLosersEnabled === true,
+      socialMixerEnabled: raw.socialMixerEnabled === true,
+      lockInPartnersEnabled: raw.lockInPartnersEnabled === true,
+      lockInPartners: sanitizeLockInPartners(raw.lockInPartners, registeredIds),
+      ...(raw.tournamentArchives !== undefined ? { tournamentArchives: readTournamentArchives(raw.tournamentArchives) } : {}),
+      tournament: sanitizeTournament(raw.tournament, registeredIds, Number(raw.courtCount)),
       kingQueenEnabled: raw.kingQueenEnabled === true,
       playerIds: [...new Set(ids)],
       waitingQueue: migratedMainQueue,
@@ -586,6 +857,21 @@ function sanitizeSessions(value: unknown): Session[] {
   return sessions;
 }
 
+export function sanitizeLockInPartners(value: unknown, registeredIds: Set<string>): LockInPartner[] {
+  if (!Array.isArray(value)) return [];
+  const used = new Set<string>();
+  const usedIds = new Set<string>();
+  const result: LockInPartner[] = [];
+  for (const raw of value) {
+    if (!isObject(raw) || typeof raw.id !== "string" || !raw.id || typeof raw.player1Id !== "string" || typeof raw.player2Id !== "string" || raw.player1Id === raw.player2Id) continue;
+    if (usedIds.has(raw.id) || !registeredIds.has(raw.player1Id) || !registeredIds.has(raw.player2Id) || used.has(raw.player1Id) || used.has(raw.player2Id)) continue;
+    usedIds.add(raw.id);
+    used.add(raw.player1Id); used.add(raw.player2Id);
+    result.push({ id: raw.id, player1Id: raw.player1Id, player2Id: raw.player2Id, locked: raw.locked !== false });
+  }
+  return result;
+}
+
 /* Keeps every session's `queueEnteredAt` in lock-step with its `waitingQueue`:
    stamps freshly queued players with `now`, drops players who have left, and
    leaves untouched those still waiting (so a reorder never resets a timer). The
@@ -611,7 +897,21 @@ function reconcileQueueEntries(state: AppState, now: string): AppState {
 }
 
 function loadState(): AppState {
-  const sessions = sanitizeSessions(readJson(KEY_SESSIONS));
+  const journal = readJson(KEY_ATOMIC_SNAPSHOT_JOURNAL);
+  if (isObject(journal) && Array.isArray(journal.players) && Array.isArray(journal.sessions) && (journal.activeSessionId === null || typeof journal.activeSessionId === "string")) {
+    const recoveredPlayers = sanitizePlayers(journal.players);
+    const recoveredSessions = sanitizeSessions(journal.sessions, new Set(recoveredPlayers.map((player) => player.id)));
+    const recoveredActive = typeof journal.activeSessionId === "string" && recoveredSessions.some((session) => session.id === journal.activeSessionId && session.status === "active")
+      ? journal.activeSessionId
+      : null;
+    const recoveredState = reconcileQueueEntries({ players: recoveredPlayers, sessions: recoveredSessions, activeSessionId: recoveredActive }, new Date().toISOString());
+    if (writeLocalSnapshot(recoveredState)) {
+      try { window.localStorage.removeItem(storageKey(KEY_ATOMIC_SNAPSHOT_JOURNAL)); } catch { /* Keep recoverable commit record. */ }
+    }
+    return recoveredState;
+  }
+  const players = sanitizePlayers(readJson(KEY_PLAYERS));
+  const sessions = sanitizeSessions(readJson(KEY_SESSIONS), new Set(players.map((player) => player.id)));
   /* The active-session key is stored as a bare id string, not JSON, so it
      must be read raw — JSON.parse on a uuid would throw and silently drop
      the active session on reload. */
@@ -625,7 +925,7 @@ function loadState(): AppState {
   }
   return reconcileQueueEntries(
     {
-      players: sanitizePlayers(readJson(KEY_PLAYERS)),
+      players,
       sessions,
       activeSessionId,
     },
@@ -634,17 +934,50 @@ function loadState(): AppState {
 }
 
 function persist(state: AppState): void {
+  if (readRaw(KEY_ATOMIC_SNAPSHOT_JOURNAL) !== null) {
+    /* Finish a recoverable multi-record transaction before writing any later
+       local change, so hydration can never replay an older journal over it. */
+    persistAtomically(state);
+    return;
+  }
   try {
-    window.localStorage.setItem(KEY_PLAYERS, JSON.stringify(state.players));
-    window.localStorage.setItem(KEY_SESSIONS, JSON.stringify(state.sessions));
+    window.localStorage.setItem(storageKey(KEY_PLAYERS), JSON.stringify(state.players));
+    window.localStorage.setItem(storageKey(KEY_SESSIONS), JSON.stringify(state.sessions));
     if (state.activeSessionId) {
-      window.localStorage.setItem(KEY_ACTIVE, state.activeSessionId);
+      window.localStorage.setItem(storageKey(KEY_ACTIVE), state.activeSessionId);
     } else {
-      window.localStorage.removeItem(KEY_ACTIVE);
+      window.localStorage.removeItem(storageKey(KEY_ACTIVE));
     }
   } catch {
     /* Storage full or blocked — the in-memory state still works for this tab. */
   }
+}
+
+function writeLocalSnapshot(state: AppState): boolean {
+  try {
+    window.localStorage.setItem(storageKey(KEY_PLAYERS), JSON.stringify(state.players));
+    window.localStorage.setItem(storageKey(KEY_SESSIONS), JSON.stringify(state.sessions));
+    if (state.activeSessionId) window.localStorage.setItem(storageKey(KEY_ACTIVE), state.activeSessionId);
+    else window.localStorage.removeItem(storageKey(KEY_ACTIVE));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function persistAtomically(state: AppState): boolean {
+  const serialized = JSON.stringify(state);
+  try {
+    window.localStorage.setItem(storageKey(KEY_ATOMIC_SNAPSHOT_JOURNAL), serialized);
+  } catch {
+    return readRaw(KEY_ATOMIC_SNAPSHOT_JOURNAL) === serialized;
+  }
+  if (writeLocalSnapshot(state)) {
+    try { window.localStorage.removeItem(storageKey(KEY_ATOMIC_SNAPSHOT_JOURNAL)); } catch { /* Recovery is idempotent; keep the journal. */ }
+  }
+  /* The journal itself is the durable commit record. A later load completes
+     the regular per-key writes if the browser interrupted this operation. */
+  return readRaw(KEY_ATOMIC_SNAPSHOT_JOURNAL) === serialized || readRaw(KEY_ATOMIC_SNAPSHOT_JOURNAL) === null;
 }
 
 /* Reloads the latest persisted state into this tab and wakes subscribers. Used
@@ -655,8 +988,9 @@ function scheduleExternalRefresh(): void {
   refreshQueued = true;
   queueMicrotask(() => {
     refreshQueued = false;
+    if (serverPersistence) return;
     cache = loadState();
-    for (const listener of listeners) listener();
+    notifyListeners();
   });
 }
 
@@ -668,11 +1002,12 @@ function bindCrossTab(): void {
   crossTabBound = true;
 
   window.addEventListener("storage", (event) => {
+    if (serverPersistence) return;
     if (
       event.key === null ||
-      event.key === KEY_SESSIONS ||
-      event.key === KEY_PLAYERS ||
-      event.key === KEY_ACTIVE
+      event.key === storageKey(KEY_SESSIONS) ||
+      event.key === storageKey(KEY_PLAYERS) ||
+      event.key === storageKey(KEY_ACTIVE)
     ) {
       scheduleExternalRefresh();
     }
@@ -699,11 +1034,233 @@ function announce(): void {
   }
 }
 
+let pendingReviewSerialized: string | null = null;
+
+function pendingIntentValue(): PendingOperationalIntent | null {
+  if (!serverPersistence || pendingServerCommits.length === 0) return null;
+  return {
+    venueId: serverPersistence.venueId,
+    createdAt: new Date().toISOString(),
+    expectedVersion: serverPersistence.version,
+    controllerGeneration: serverPersistence.controllerGeneration,
+    operations: pendingServerCommits.map((operation) => ({ ...operation })),
+  };
+}
+
+function persistPendingIntent(): void {
+  if (typeof window === "undefined" || !serverPersistence) return;
+  const value = pendingIntentValue();
+  if (!value) return;
+  try {
+    const serialized = JSON.stringify(value);
+    window.localStorage.setItem(storageKey(KEY_PENDING_OPERATIONAL_INTENT), serialized);
+    pendingReviewSerialized = serialized;
+  } catch {
+    /* The in-memory intent remains available for download during this visit. */
+  }
+}
+
+function clearPersistedPendingIntent(): void {
+  pendingReviewSerialized = null;
+  if (typeof window === "undefined") return;
+  try { window.localStorage.removeItem(storageKey(KEY_PENDING_OPERATIONAL_INTENT)); } catch { /* Keep the in-memory state authoritative. */ }
+}
+
+function publishServerStatus(state: OperationalSyncState, message?: string): void {
+  publishOperationalSyncStatus({
+    mode: "server",
+    state,
+    venueId: serverPersistence?.venueId,
+    venueName: serverPersistence?.venueName,
+    version: serverPersistence?.version ?? 0,
+    pendingCount: pendingServerCommits.length || (pendingReviewSerialized ? 1 : 0),
+    message,
+  });
+}
+
+async function flushServerCommits(): Promise<void> {
+  const context = serverPersistence;
+  if (!context || serverWriteInFlight || serverWriteBlocked || recoveredPendingIntent) return;
+  serverWriteInFlight = true;
+  try {
+    while (serverPersistence === context && pendingServerCommits.length > 0 && !serverWriteBlocked) {
+      const operation = pendingServerCommits[0]!;
+      persistPendingIntent();
+      publishServerStatus("saving", "Saving to the selected venue.");
+      let result: Awaited<ReturnType<ServerPersistenceWriter>>;
+      try {
+        result = await context.write(
+          operation.snapshot,
+          context.version,
+          operation.idempotencyKey,
+          operation.operationType,
+          context.controllerGeneration,
+        );
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.toLowerCase() : "";
+        const state: OperationalSyncState = detail.includes("conflict") || detail.includes("another update")
+          ? "conflict"
+          : detail.includes("controller") || detail.includes("venue access") || detail.includes("session authorization") || detail.includes("unauthorized")
+            ? "unauthorized"
+            : error instanceof TypeError || detail.includes("network") || detail.includes("fetch")
+              ? "offline"
+              : "error";
+        serverWriteBlocked = true;
+        persistPendingIntent();
+        publishServerStatus(state, state === "offline"
+          ? "The server could not be reached. This change is not committed; review or retry it explicitly."
+          : state === "conflict"
+            ? "The server state changed. This change is not committed; reload the latest venue state before continuing."
+            : state === "unauthorized"
+              ? "Venue control is no longer valid here. This change is not committed and will not be replayed."
+              : "The server rejected this change. It remains uncommitted for review.");
+        break;
+      }
+
+      if (serverPersistence !== context) return;
+      if (!result.ok) {
+        serverWriteBlocked = true;
+        persistPendingIntent();
+        publishServerStatus(result.state, result.message);
+        break;
+      }
+      if (!Number.isSafeInteger(result.version) || result.version < context.version + 1) {
+        serverWriteBlocked = true;
+        persistPendingIntent();
+        publishServerStatus("conflict", "The server returned an unexpected state revision. Reload the venue before continuing.");
+        break;
+      }
+
+      context.version = result.version;
+      pendingServerCommits.shift();
+      serverCommittedState = operation.snapshot;
+      cache = operation.snapshot;
+      if (pendingServerCommits.length === 0) {
+        clearPersistedPendingIntent();
+        publishServerStatus("saved", "All changes are saved to the server.");
+      } else {
+        persistPendingIntent();
+        publishServerStatus("saving", "Saving remaining changes to the server.");
+      }
+      notifyListeners();
+      announce();
+    }
+  } finally {
+    serverWriteInFlight = false;
+  }
+}
+
+export function enableServerOperationalPersistence(options: {
+  venueId: string;
+  venueName: string;
+  snapshot: AppState | null;
+  version: number;
+  controllerGeneration: number;
+  actorId?: string;
+  write: ServerPersistenceWriter;
+}): void {
+  if (!Number.isSafeInteger(options.version) || options.version < 0 || !Number.isSafeInteger(options.controllerGeneration) || options.controllerGeneration < 1) {
+    throw new Error("Server persistence revision or controller generation is invalid.");
+  }
+  if (options.snapshot) {
+    const validation = analyzeMigrationSnapshot(options.snapshot);
+    if (!validation.ok) throw new Error(`Server snapshot is not safe to hydrate: ${validation.issues.join(" ")}`);
+  } else if (options.version !== 0) {
+    throw new Error("The server reports a saved revision without an operational snapshot.");
+  }
+
+  const initialState = options.snapshot ?? EMPTY_STATE;
+  const context: ServerPersistenceContext = {
+    venueId: options.venueId,
+    venueName: options.venueName,
+    controllerGeneration: options.controllerGeneration,
+    actorId: options.actorId,
+    version: options.version,
+    write: options.write,
+  };
+  serverPersistence = context;
+  serverCommittedState = initialState;
+  pendingServerCommits = [];
+  recoveredPendingIntent = false;
+  serverWriteBlocked = false;
+  serverWriteInFlight = false;
+  cache = initialState;
+  cacheScope = storageScope();
+  const pendingRaw = readRaw(KEY_PENDING_OPERATIONAL_INTENT);
+  pendingReviewSerialized = pendingRaw;
+  if (pendingRaw) {
+    recoveredPendingIntent = true;
+    serverWriteBlocked = true;
+    publishServerStatus("review", "Unsent browser intent was not replayed. Download or discard it before editing this venue.");
+  } else {
+    publishServerStatus("saved", options.snapshot ? "Loaded the latest committed venue state." : "No server snapshot exists yet. Browser data was not imported.");
+  }
+  bindCrossTab();
+  notifyListeners();
+}
+
+export function disableServerOperationalPersistence(): void {
+  if (!serverPersistence) return;
+  serverPersistence = null;
+  serverCommittedState = null;
+  pendingServerCommits = [];
+  pendingReviewSerialized = null;
+  recoveredPendingIntent = false;
+  serverWriteBlocked = false;
+  serverWriteInFlight = false;
+  cache = null;
+  cacheScope = null;
+  publishOperationalSyncStatus(LOCAL_SYNC_STATUS);
+}
+
+export function getOperationalSyncStatus(): OperationalSyncStatus {
+  return operationalSyncStatus;
+}
+
+export function failServerOperationalInitialization(venueId: string, venueName: string, message: string): void {
+  publishOperationalSyncStatus({ mode: "server", state: "error", venueId, venueName, version: 0, pendingCount: 0, message });
+}
+
+export function getServerOperationalMode(): boolean {
+  return operationalSyncStatus.mode === "server";
+}
+
+export function getPendingOperationalIntent(): string | null {
+  return pendingIntentValue() ? JSON.stringify(pendingIntentValue()) : pendingReviewSerialized;
+}
+
+export function retryPendingOperationalSave(): void {
+  if (!serverPersistence || serverWriteInFlight || !["offline", "error"].includes(operationalSyncStatus.state)) return;
+  serverWriteBlocked = false;
+  publishServerStatus("saving", "Retrying the same operation with its original idempotency key.");
+  void flushServerCommits();
+}
+
+export function discardPendingOperationalIntent(): void {
+  if (!serverPersistence || serverWriteInFlight) return;
+  pendingServerCommits = [];
+  recoveredPendingIntent = false;
+  serverWriteBlocked = false;
+  clearPersistedPendingIntent();
+  publishServerStatus("saved", "Unsaved intent was discarded. The displayed state remains the last server-committed snapshot.");
+}
+
 export function getSnapshot(): AppState {
+  const currentScope = storageScope();
+  if (cacheScope !== currentScope) {
+    cacheScope = currentScope;
+    cache = serverPersistence ? serverCommittedState ?? EMPTY_STATE : null;
+  }
   if (cache === null) {
     cache = typeof window === "undefined" ? EMPTY_STATE : loadState();
   }
   return cache;
+}
+
+function getMutationSnapshot(): AppState {
+  return serverPersistence
+    ? pendingServerCommits.at(-1)?.snapshot ?? serverCommittedState ?? EMPTY_STATE
+    : getSnapshot();
 }
 
 export function getServerSnapshot(): AppState {
@@ -720,11 +1277,45 @@ export function subscribe(listener: () => void): () => void {
 
 function commit(next: AppState): void {
   const reconciled = reconcileQueueEntries(next, new Date().toISOString());
+  if (serverPersistence) {
+    if (serverWriteBlocked || recoveredPendingIntent) return;
+    pendingServerCommits.push({
+      idempotencyKey: createUuid(),
+      operationType: "wrenque_operational_update",
+      snapshot: reconciled,
+    });
+    persistPendingIntent();
+    publishServerStatus("saving", "Saving this change to the selected venue.");
+    void flushServerCommits();
+    return;
+  }
   cache = reconciled;
   persist(reconciled);
   bindCrossTab();
   announce();
-  for (const listener of listeners) listener();
+  notifyListeners();
+}
+
+function commitAtomically(next: AppState, operationType = "tournament_team_registration"): boolean {
+  const reconciled = reconcileQueueEntries(next, new Date().toISOString());
+  if (serverPersistence) {
+    if (serverWriteBlocked || recoveredPendingIntent) return false;
+    pendingServerCommits.push({
+      idempotencyKey: createUuid(),
+      operationType,
+      snapshot: reconciled,
+    });
+    persistPendingIntent();
+    publishServerStatus("saving", "Saving the tournament team and player profiles to the selected venue.");
+    void flushServerCommits();
+    return true;
+  }
+  if (typeof window === "undefined" || !persistAtomically(reconciled)) return false;
+  cache = reconciled;
+  bindCrossTab();
+  announce();
+  notifyListeners();
+  return true;
 }
 
 /* ---- Derived selectors ------------------------------------------------ */
@@ -735,6 +1326,274 @@ export function getActiveSession(state: AppState): Session | undefined {
     (session) =>
       session.id === state.activeSessionId && session.status === "active",
   );
+}
+
+export function isTournamentRegistrationActive(session: Session | undefined): boolean {
+  return (session?.tournament?.schemaVersion === 1 || session?.tournament?.schemaVersion === 2) && session.tournament.lifecycle === "registration";
+}
+
+export type TournamentActivationCheck =
+  | { ok: true }
+  | { ok: false; reason: "changed" | "no-session" | "live-matches" | "persistence" | "king-queen" | "already-active" | "registration-only"; courtNames?: string[] };
+
+function inspectTournamentActivation(state: AppState): TournamentActivationCheck {
+  const active = getActiveSession(state);
+  if (!active) return { ok: false, reason: "no-session" };
+  if (active.tournament) return { ok: false, reason: "already-active" };
+  const liveMatches = getLiveMatches(active);
+  if (liveMatches.length > 0) {
+    const liveCourtIds = new Set(liveMatches.map((match) => match.courtId));
+    const courtNames = getCourts(active).filter((court) => liveCourtIds.has(court.id)).map((court) => court.name);
+    return { ok: false, reason: "live-matches", courtNames };
+  }
+  if (operationalSyncStatus.mode === "server" && operationalSyncStatus.state !== "saved") {
+    return { ok: false, reason: "persistence" };
+  }
+  /* Clearing Game Queue must not orphan a King & Queen proposal or court
+     reservation. Resolve those through their own workflow before switching. */
+  if (active.queuedGames.some((game) => !!game.kingQueenAssignmentId) ||
+      getKingQueenAssignments(active).some((assignment) => ["proposed", "reserved", "failed", "playing"].includes(assignment.status))) {
+    return { ok: false, reason: "king-queen" };
+  }
+  return { ok: true };
+}
+
+export function checkTournamentActivation(): TournamentActivationCheck {
+  return inspectTournamentActivation(getMutationSnapshot());
+}
+
+export type TournamentActivationResult = TournamentActivationCheck;
+
+/** Begin fixed-team registration for the active Open Play session. */
+export function activateTournamentRegistration(): TournamentActivationResult {
+  const state = getMutationSnapshot();
+  const check = inspectTournamentActivation(state);
+  if (!check.ok) return check;
+  const active = getActiveSession(state)!;
+  if (!commitAtomically({
+    ...state,
+    sessions: state.sessions.map((session) => session.id === active.id
+      ? { ...session, tournament: { schemaVersion: 2 as const, lifecycle: "registration" as const, teams: [], nextTeamNumber: 1 }, waitingQueue: [], queuedGames: [] }
+      : session),
+  }, "tournament_mode_activation")) return { ok: false, reason: "persistence" };
+  return { ok: true };
+}
+
+export function deactivateTournamentRegistration(expectedSessionId: string): TournamentActivationResult {
+  const state = getMutationSnapshot();
+  const session = getActiveSession(state);
+  if (!session || session.id !== expectedSessionId || !isTournamentRegistrationActive(session)) {
+    return { ok: false, reason: "registration-only" };
+  }
+  if (session.matches.some(match => match.status !== "completed" && match.status !== "voided")) {
+    return { ok: false, reason: "live-matches" };
+  }
+  if (!isTournamentMutationSafe()) return { ok: false, reason: "persistence" };
+  const restored = { ...session, waitingQueue: [], queuedGames: [] };
+  delete restored.tournament;
+  const sessions = state.sessions.map(row => row.id === session.id ? restored : row);
+  return commitAtomically({ ...state, sessions }, "tournament_mode_deactivation")
+    ? { ok: true } : { ok: false, reason: "persistence" };
+}
+
+export function endOfficialTournament(sessionId: string, reviewedTournament: string): TournamentActivationResult {
+  const state = getMutationSnapshot();
+  const session = getActiveSession(state);
+  const tournament = session?.tournament;
+  if (!session || session.id !== sessionId || tournament?.lifecycle !== "round-robin" ||
+      JSON.stringify(tournament) !== reviewedTournament) return { ok: false, reason: "changed" };
+  if (!isTournamentMutationSafe() || (serverPersistence && !serverPersistence.actorId)) return { ok: false, reason: "persistence" };
+  const id = tournament.schedule.id;
+  if (session.tournamentArchives?.some(entry => entry.termination.tournamentId === id)) return { ok: false, reason: "changed" };
+  const { completed, live, scheduled } = progress(tournament.schedule, tournament.play);
+  const canceledMatchIds = canceledAtExit(tournament);
+  const archive: TournamentArchive = {
+    name: session.name, courtCount: session.courtCount, tournament, canceledMatchIds,
+    termination: { tournamentId: id, from: "round-robin", lifecycle: canceledMatchIds.length ? "force-ended" : "completed",
+      completed, live, remaining: scheduled, at: Date.now(), actor: serverPersistence?.actorId ?? "Local organizer",
+      venue: serverPersistence?.venueId ?? null, generation: serverPersistence?.controllerGeneration ?? null },
+  };
+  const restored = { ...session, tournamentArchives: [...(session.tournamentArchives ?? []), archive] };
+  delete restored.tournament;
+  return commitAtomically({ ...state, sessions: state.sessions.map(row => row.id === sessionId ? restored : row) }, "round_robin_end")
+    ? { ok: true } : { ok: false, reason: "persistence" };
+}
+
+export function startTournament(sessionId: string, reviewedRoster: string, rules: Rules = defaultRules): string | null {
+  const state = getMutationSnapshot();
+  const session = getActiveSession(state);
+  const tournament = session?.tournament;
+  if (!session || session.id !== sessionId || tournament?.lifecycle !== "registration") return "Tournament registration is no longer open.";
+  if (JSON.stringify(tournament) !== reviewedRoster) return "The roster changed. Close this dialog and review the updated teams.";
+  if (!isTournamentMutationSafe()) return "Resolve the venue save status before starting.";
+  if (session.courtCount < 1 || getLiveMatches(session).length) return "At least one configured court and no live matches are required.";
+  const teams = tournament.teams;
+  if (teams.length < 4) return "Register at least four teams.";
+  const analysis = analyzeMigrationSnapshot(state);
+  if (!analysis.ok) return analysis.issues[0] ?? "Invalid tournament roster.";
+  const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+  const matches = teams.length * (teams.length - 1) / 2;
+  // Budget for two UUIDs per game, JSONB separators, round objects and odd-team byes.
+  const roundCount = teams.length - 1 + teams.length % 2;
+  const snapshotBudget = bytes(state) + matches * 84 + roundCount * (teams.length % 2 ? 70 : 36) + 128;
+  if (snapshotBudget > 5_000_000) return "The schedule exceeds venue storage capacity.";
+  const schedule = { id: createUuid(), startedAt: Date.now(), rounds: circleSchedule(teams.map(team => team.id)) };
+  if (!validRules(rules)) return "Invalid tournament scoring rules.";
+  const nextTournament: TournamentState = { ...tournament, schemaVersion: 2, lifecycle: "round-robin", schedule, play: { rules, records: {} } };
+  const next = { ...state, sessions: state.sessions.map(row => row.id === session.id ? { ...row, tournament: nextTournament } : row) };
+  if (bytes(next) > 5_000_000) return "The schedule exceeds venue storage capacity.";
+  return commitAtomically(next, "round_robin_start") ? null : "The schedule could not be saved.";
+}
+
+type PlayAction = { kind: "configure"; rules: Rules } | ({ r: number; g: number; court: number } & (
+  { kind: "start"; revision?:number } | {kind:"cancel";started:number;reason:string;explanation:string}
+  | {kind:"correct";started:number;revision:number;reason:string;a:number;b:number} | { kind: "finish"; started: number; a: number; b: number }
+));
+export function applyTournamentAction(tournamentId: string, action: PlayAction): string | null {
+  const state = getMutationSnapshot();
+  const session = getActiveSession(state);
+  const t = session?.tournament;
+  if (!session || t?.lifecycle !== "round-robin" || t.schedule.id !== tournamentId) return "Tournament changed. Reopen the match.";
+  if (!isTournamentMutationSafe()) return "Resolve the venue save status before continuing.";
+  let play: TournamentPlay;
+  if (action.kind === "configure") {
+    if (t.play || !validRules(action.rules)) return "Scoring rules cannot be changed.";
+    play = { rules: action.rules, records: {} };
+  } else {
+    if (!t.play) return "Confirm tournament scoring rules first.";
+    const { r, g, court } = action;
+    const pair = t.schedule.rounds[r-1]?.games[g-1];
+    if (!pair || !Number.isInteger(court) || court < 1 || court > session.courtCount) return "Invalid match or court.";
+    const id = roundRobinMatchId(t.schedule,r,g);
+    const before = t.play.records[id];
+    const history=(t.play.audit ?? []).filter(e=>e.match===id);
+    let record: Execution | null;
+    if (action.kind === "start") {
+      if ((action.revision ?? 0)!==history.length || before || progress(t.schedule,t.play).round !== r-1) return "This match is not eligible to start.";
+      if (Object.values(t.play.records).some(v=>v.status === "live" && v.court === court)) return "Court is occupied.";
+      record = { status: "live", court, started: Math.max(Date.now(),(history.at(-1)?.before.started ?? 0)+1) };
+    } else if(action.kind==="cancel" || action.kind==="correct") {
+      if (!before || before.court!==court || before.started!==action.started) return "Match execution changed. Review it again.";
+      const reason=action.reason.trim();
+      if(!reason || reason.length>500) return "Enter a reason of up to 500 characters.";
+      if(action.kind==="cancel"){
+        if(before.status!=="live" || !cancelReasons.some(v=>v===reason) || action.explanation.length>500 ||
+          (reason==="Other" && !action.explanation.trim())) return "Select a valid cancellation reason and explain Other.";
+        record=null;
+      } else {
+        if(before.status!=="completed" || action.revision!==history.length) return "Result changed. Reopen the latest result.";
+        if(!validFinal(action.a,action.b,t.play.rules) || (before.a===action.a && before.b===action.b)) return "Enter a different valid final score.";
+        record={...before,a:action.a,b:action.b,winner:pair[action.a>action.b?0:1]};
+      }
+    } else {
+      if (before?.status !== "live" || before.court !== court || before.started !== action.started) return "This court assignment has changed.";
+      if (!validFinal(action.a,action.b,t.play.rules)) return "Enter a valid final score.";
+      record = { ...before, status: "completed", a: action.a,b:action.b,winner:pair[action.a>action.b?0:1],finished:Math.max(before.started,Date.now()) };
+    }
+    const records={...t.play.records};
+    if(record) records[id]=record; else delete records[id];
+    play={...t.play,records};
+    if((action.kind==="correct" || action.kind==="cancel") && before){
+      if(serverPersistence && !serverPersistence.actorId) return "Organizer identity unavailable.";
+      play.audit=[...(t.play.audit ?? []),{id:createUuid(),match:id,before,after:record,
+        at:Math.max(Date.now(),before.started,before.status==="completed"?before.finished:0,history.at(-1)?.at ?? 0),
+        actor:serverPersistence?.actorId ?? "Local organizer",generation:serverPersistence?.controllerGeneration ?? null,
+        reason:action.reason.trim(),explanation:action.kind==="cancel"?action.explanation.trim():""}];
+    }
+  }
+  const sessions = state.sessions.map(row=>row.id===session.id?{...session,tournament:{...t,play}}:row);
+  return commitAtomically({...state,sessions},"round_robin_"+action.kind) ? null : "Could not save tournament operation.";
+}
+
+function isTournamentMutationSafe(): boolean {
+  return operationalSyncStatus.mode !== "server" || operationalSyncStatus.state === "saved";
+}
+
+function saveTournamentTeam(teamId: string | null, input: TournamentTeamInput): TournamentTeamMutationResult {
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  if (!active || !isTournamentRegistrationActive(active) || !active.tournament) return { ok: false, error: "Tournament Registration is not active." };
+  if (!isTournamentMutationSafe()) return { ok: false, error: "Wait until venue data is safely saved before changing tournament teams." };
+  const tournament = active.tournament.schemaVersion === 2
+    ? active.tournament
+    : { schemaVersion: 2 as const, lifecycle: "registration" as const, teams: [], nextTeamNumber: 1 };
+  const existing = teamId ? tournament.teams.find((team) => team.id === teamId) : undefined;
+  if (teamId && !existing) return { ok: false, error: "This tournament team no longer exists. Refresh and try again." };
+  const reserved = new Set(tournament.teams
+    .filter((team) => team.id !== teamId)
+    .flatMap((team) => team.playerIds));
+  const names = input.name?.trim() ?? "";
+  if (names.length > 60) return { ok: false, error: "Team name must be 60 characters or fewer." };
+  const resolvedPlayers: Player[] = [];
+  const resolvedIds: string[] = [];
+  const newNames = new Set<string>();
+  for (const slot of [input.player1, input.player2]) {
+    if (slot.kind === "saved") {
+      if (!state.players.some((player) => player.id === slot.playerId)) return { ok: false, error: "Select a saved player from this venue." };
+      if (reserved.has(slot.playerId)) return { ok: false, error: "That player is already registered on another tournament team." };
+      resolvedIds.push(slot.playerId);
+      continue;
+    }
+    const name = slot.name.trim();
+    if (!name) return { ok: false, error: "Both tournament players need a valid name." };
+    if (!isSkillLevel(slot.skillLevel)) return { ok: false, error: "Choose a valid skill level for both players." };
+    const normalized = name.toLowerCase();
+    if (newNames.has(normalized) || isPlayerNameTaken(state, name)) return { ok: false, error: duplicateNameError(name) };
+    newNames.add(normalized);
+    const player: Player = { id: createId(), name: name.slice(0, 60), skillLevel: slot.skillLevel, createdAt: new Date().toISOString() };
+    resolvedPlayers.push(player);
+    resolvedIds.push(player.id);
+  }
+  if (resolvedIds.length !== 2 || resolvedIds[0] === resolvedIds[1]) return { ok: false, error: "Choose two different players for this team." };
+
+  const teamNumber = existing?.teamNumber ?? tournament.nextTeamNumber;
+  const team: TournamentTeam = {
+    id: existing?.id ?? createId(),
+    teamNumber,
+    name: names || existing?.name || `Team ${teamNumber}`,
+    playerIds: [resolvedIds[0]!, resolvedIds[1]!],
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+  };
+  const teams = existing
+    ? tournament.teams.map((item) => item.id === existing.id ? team : item)
+    : [...tournament.teams, team];
+  const nextTournament: TournamentState = {
+    schemaVersion: 2,
+    lifecycle: "registration",
+    teams,
+    nextTeamNumber: existing ? tournament.nextTeamNumber : teamNumber + 1,
+  };
+  if (!commitAtomically({
+    ...state,
+    players: [...state.players, ...resolvedPlayers],
+    sessions: state.sessions.map((session) => session.id === active.id ? { ...session, tournament: nextTournament } : session),
+  })) return { ok: false, error: "The team and player profiles could not be committed safely. No registration was applied." };
+  return { ok: true, team };
+}
+
+export function registerTournamentTeam(input: TournamentTeamInput): TournamentTeamMutationResult {
+  return saveTournamentTeam(null, input);
+}
+
+export function editTournamentTeam(teamId: string, input: TournamentTeamInput): TournamentTeamMutationResult {
+  return saveTournamentTeam(teamId, input);
+}
+
+export function removeTournamentTeam(teamId: string): boolean {
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  if (!active || !isTournamentRegistrationActive(active) || !active.tournament || !isTournamentMutationSafe()) return false;
+  const tournament = active.tournament.schemaVersion === 2
+    ? active.tournament
+    : { schemaVersion: 2 as const, lifecycle: "registration" as const, teams: [], nextTeamNumber: 1 };
+  if (!tournament.teams.some((team) => team.id === teamId)) return false;
+  if (!commitAtomically({
+    ...state,
+    sessions: state.sessions.map((session) => session.id === active.id
+      ? { ...session, tournament: { ...tournament, teams: tournament.teams.filter((team) => team.id !== teamId) } }
+      : session),
+  })) return false;
+  return true;
 }
 
 export function getPlayer(
@@ -953,7 +1812,7 @@ function validateKingQueenTeamPlayers(active: Session, playerIds: string[], exce
 }
 
 export function registerKingQueenTeam(input: KingQueenTeamInput): KingQueenTeamResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return { ok: false, error: "There is no active session." };
   if (!isKingQueenEnabled(active)) return { ok: false, error: "King & Queen of the Court is coming soon and is currently unavailable." };
@@ -981,7 +1840,7 @@ export function registerKingQueenTeam(input: KingQueenTeamInput): KingQueenTeamR
 }
 
 export function editKingQueenTeam(teamId: string, input: KingQueenTeamInput): KingQueenTeamResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return { ok: false, error: "There is no active session." };
   if (!isKingQueenEnabled(active)) return { ok: false, error: "King & Queen of the Court is coming soon and is currently unavailable." };
@@ -1014,7 +1873,7 @@ export function editKingQueenTeam(teamId: string, input: KingQueenTeamInput): Ki
 }
 
 export function moveKingQueenTeam(teamId: string, direction: "up" | "down"): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return false;
   const rotations = getKingQueenRotations(active);
@@ -1033,7 +1892,7 @@ export function moveKingQueenTeam(teamId: string, direction: "up" | "down"): boo
 }
 
 export function removeKingQueenTeam(teamId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return false;
   const team = getKingQueenTeams(active).find((item) => item.id === teamId);
@@ -1049,7 +1908,7 @@ export function removeKingQueenTeam(teamId: string): boolean {
 }
 
 export function removeKingQueenHolder(teamId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return false;
   const team = getKingQueenTeams(active).find((item) => item.id === teamId);
@@ -1070,7 +1929,7 @@ export type KingQueenStartResult =
   | { ok: false; error: string };
 
 export function startKingQueenTeam(teamId: string, courtId: string): KingQueenStartResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return { ok: false, error: "There is no active session." };
   if (!isKingQueenEnabled(active)) return { ok: false, error: "King & Queen of the Court is coming soon and is currently unavailable." };
@@ -1108,7 +1967,7 @@ export function startKingQueenTeam(teamId: string, courtId: string): KingQueenSt
 }
 
 export function resolveKingQueenMatch(matchId: string): boolean {
-  if (!isKingQueenEnabled(getActiveSession(getSnapshot()))) return false;
+  if (!isKingQueenEnabled(getActiveSession(getMutationSnapshot()))) return false;
   const match = findLiveMatch(matchId);
   if (!match?.kingQueenTeamAId || !match.kingQueenTeamBId) return false;
   return cancelGame(matchId);
@@ -1117,7 +1976,7 @@ export function resolveKingQueenMatch(matchId: string): boolean {
 /* Move an eligible checked-in player atomically between the independent
    queues. Players already in a pending proposal cannot be moved. */
 export function addToKingQueenQueue(playerId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active) || !getKingQueenEligiblePlayerIds(active).includes(playerId)) return false;
   const fromMain = active.waitingQueue.includes(playerId);
@@ -1137,7 +1996,7 @@ export function addToKingQueenQueue(playerId: string): boolean {
    organizer-managed marker is committed with both queue edits so hydration
    cannot later infer enrollment from a proposal and re-add this player. */
 export function removeFromKingQueenQueue(playerId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active) || !active.kingQueenWaitingQueue?.includes(playerId)) return false;
   if (getQueuedPlayerIds(active).includes(playerId) || getPlayingPlayerIds(active).includes(playerId)) return false;
@@ -1170,7 +2029,7 @@ export function removeFromKingQueenQueue(playerId: string): boolean {
    Its three teammates retain their queue enrollment; the selected player moves
    to Main FIFO. The assignment stays in history as canceled. */
 export function removeKingQueenReservedPlayer(gameId: string, playerId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return false;
   const game = active.queuedGames.find((item) => item.id === gameId && !!item.kingQueenAssignmentId);
@@ -1204,7 +2063,7 @@ export function removeKingQueenReservedPlayer(gameId: string, playerId: string):
    whole match through its existing history record and returns all four players
    to Main FIFO atomically. */
 export function resolveKingQueenActivePlayerRemoval(matchId: string, playerId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return false;
   const match = active.matches.find((item) => item.id === matchId && item.status === "live" && !!item.kingQueenAssignmentId);
@@ -1230,7 +2089,7 @@ export function resolveKingQueenActivePlayerRemoval(matchId: string, playerId: s
 }
 
 export function moveInKingQueenQueue(playerId: string, direction: "up" | "down"): void {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return;
   const queue = [...(active.kingQueenWaitingQueue ?? [])];
@@ -1301,7 +2160,7 @@ export function getCourts(session: Session | undefined): CourtInfo[] {
 /* ---- Actions ----------------------------------------------------------- */
 
 export function startSession(input: NewSessionInput): Session | null {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   /* One active session at a time (Prompt 7 §5): rather than silently ending
      the current session, a new one is rejected until the active session is
      explicitly ended. */
@@ -1317,6 +2176,10 @@ export function startSession(input: NewSessionInput): Session | null {
     pikolScoreIntegrationEnabled: false,
     voiceMatchAnnouncerEnabled: false,
     voiceMatchAnnouncerVoice: "voice1",
+    winnersVsLosersEnabled: false,
+    socialMixerEnabled: false,
+    lockInPartnersEnabled: false,
+    lockInPartners: [],
     kingQueenEnabled: false,
     playerIds: [],
     waitingQueue: [],
@@ -1345,10 +2208,13 @@ export type EndSessionResult =
    block it, and past results are always preserved. Ending never deletes the
    session, its players or its match history. */
 export function endActiveSession(): EndSessionResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) {
     return { ok: false, error: "There is no active session." };
+  }
+  if (!!active?.tournament) {
+    return { ok: false, error: "Turn off Tournament Mode in Settings before ending this session." };
   }
   if (getLiveMatches(active).length > 0) {
     return {
@@ -1379,7 +2245,7 @@ export function endActiveSession(): EndSessionResult {
 /* The initial Pikol Score UI is session-scoped and only controls QR preview
    visibility. There is no connection state or authentication in this app. */
 export function setPikolScoreIntegrationEnabled(enabled: boolean): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return false;
   if (active.pikolScoreIntegrationEnabled === enabled) return true;
@@ -1395,7 +2261,7 @@ export function setPikolScoreIntegrationEnabled(enabled: boolean): boolean {
 }
 
 export function setVoiceMatchAnnouncerEnabled(enabled: boolean): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return false;
   if (!enabled) cancelVoiceAnnouncement();
@@ -1412,7 +2278,7 @@ export function setVoiceMatchAnnouncerEnabled(enabled: boolean): boolean {
 }
 
 export function setVoiceMatchAnnouncerVoice(voice: VoiceAnnouncerVoice): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || (voice !== "voice1" && voice !== "voice2")) return false;
   if ((active.voiceMatchAnnouncerVoice ?? "voice1") === voice) return true;
@@ -1427,11 +2293,117 @@ export function setVoiceMatchAnnouncerVoice(voice: VoiceAnnouncerVoice): boolean
   return true;
 }
 
-export function setKingQueenEnabled(enabled: boolean): boolean {
-  if (!isKingQueenAvailable()) return !enabled;
-  const state = getSnapshot();
+export function setWinnersVsLosersEnabled(enabled: boolean): boolean {
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return false;
+  if (!!active?.tournament) return false;
+  if (active.winnersVsLosersEnabled === enabled) return true;
+  commit({
+    ...state,
+    sessions: state.sessions.map((session) =>
+      session.id === active.id
+        ? { ...session, winnersVsLosersEnabled: enabled }
+        : session,
+    ),
+  });
+  return true;
+}
+
+export function setSocialMixerEnabled(enabled: boolean): boolean {
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  if (!active) return false;
+  if (!!active?.tournament) return false;
+  if (active.socialMixerEnabled === enabled) return true;
+  commit({
+    ...state,
+    sessions: state.sessions.map((session) =>
+      session.id === active.id
+        ? { ...session, socialMixerEnabled: enabled }
+        : session,
+    ),
+  });
+  return true;
+}
+
+export function setLockInPartnersEnabled(enabled: boolean): boolean {
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  if (!active) return false;
+  if (!!active?.tournament) return false;
+  if (active.lockInPartnersEnabled === enabled) return true;
+  commit({
+    ...state,
+    sessions: state.sessions.map((session) => session.id === active.id
+      ? { ...session, lockInPartnersEnabled: enabled }
+      : session),
+  });
+  return true;
+}
+
+export type LockInPartnerResult = { ok: true } | { ok: false; error: string };
+function validateLockInPartnerList(pairs: LockInPartner[], players: Player[]): LockInPartnerResult {
+  const ids = new Set<string>();
+  const validPlayers = new Set(players.map((player) => player.id));
+  const pairIds = new Set<string>();
+  for (const pair of pairs) {
+    if (!pair.id || pairIds.has(pair.id)) return { ok: false, error: "Partnership IDs must be unique." };
+    pairIds.add(pair.id);
+    if (!validPlayers.has(pair.player1Id) || !validPlayers.has(pair.player2Id)) return { ok: false, error: "Choose registered players." };
+    if (pair.player1Id === pair.player2Id) return { ok: false, error: "A player cannot partner with themselves." };
+    if (ids.has(pair.player1Id) || ids.has(pair.player2Id)) return { ok: false, error: "A player can belong to only one partnership." };
+    ids.add(pair.player1Id); ids.add(pair.player2Id);
+  }
+  return { ok: true };
+}
+export function createLockInPartner(player1Id: string, player2Id: string): LockInPartnerResult {
+  const state = getMutationSnapshot(), active = getActiveSession(state);
+  if (!active) return { ok: false, error: "There is no active session." };
+  if (!!active?.tournament) return { ok: false, error: "Regular Open Play partnerships are paused during Tournament Mode." };
+  const pair: LockInPartner = { id: createId(), player1Id, player2Id, locked: true };
+  const next = [...(active.lockInPartners ?? []), pair];
+  const valid = validateLockInPartnerList(next, state.players); if (!valid.ok) return valid;
+  commit({ ...state, sessions: state.sessions.map((s) => s.id === active.id ? { ...s, lockInPartners: next } : s) }); return { ok: true };
+}
+export function editLockInPartner(pairId: string, member: 1 | 2, playerId: string): LockInPartnerResult {
+  const state = getMutationSnapshot(), active = getActiveSession(state); if (!active) return { ok: false, error: "There is no active session." };
+  const current = (active.lockInPartners ?? []).find((pair) => pair.id === pairId);
+  if (!!active?.tournament) return { ok: false, error: "Regular Open Play partnerships are paused during Tournament Mode." };
+  if (!current) return { ok: false, error: "That partnership no longer exists." };
+  if (current.locked) return { ok: false, error: "Unlock the partnership before changing either player." };
+  const pairs = (active.lockInPartners ?? []).map((pair) => pair.id === pairId ? { ...pair, [member === 1 ? "player1Id" : "player2Id"]: playerId } : pair);
+  const valid = validateLockInPartnerList(pairs, state.players); if (!valid.ok) return valid;
+  commit({ ...state, sessions: state.sessions.map((s) => s.id === active.id ? { ...s, lockInPartners: pairs } : s) }); return { ok: true };
+}
+export function setLockInPartnerLocked(pairId: string, locked: boolean): boolean {
+  const state = getMutationSnapshot(), active = getActiveSession(state); if (!active) return false;
+  if (!!active?.tournament) return false;
+  if (!(active.lockInPartners ?? []).some((pair) => pair.id === pairId)) return false;
+  commit({ ...state, sessions: state.sessions.map((s) => s.id === active.id ? { ...s, lockInPartners: (s.lockInPartners ?? []).map((pair) => pair.id === pairId ? { ...pair, locked } : pair) } : s) }); return true;
+}
+export function removeLockInPartner(pairId: string): boolean {
+  const state = getMutationSnapshot(), active = getActiveSession(state); if (!active || !(active.lockInPartners ?? []).some((pair) => pair.id === pairId)) return false;
+  if (!!active?.tournament) return false;
+  commit({ ...state, sessions: state.sessions.map((s) => s.id === active.id ? { ...s, lockInPartners: (s.lockInPartners ?? []).filter((pair) => pair.id !== pairId) } : s) }); return true;
+}
+
+export function validateLockedPartnerTeams(session: Session, teamA: string[], teamB: string[]): string | undefined {
+  if (session.lockInPartnersEnabled !== true) return undefined;
+  for (const pair of session.lockInPartners ?? []) {
+    if (!pair.locked) continue;
+    const a1 = teamA.includes(pair.player1Id), a2 = teamA.includes(pair.player2Id);
+    const b1 = teamB.includes(pair.player1Id), b2 = teamB.includes(pair.player2Id);
+    if ((a1 || b1 || a2 || b2) && !((a1 && a2) || (b1 && b2))) return "Locked partners must be selected together on the same team.";
+  }
+}
+
+export function setKingQueenEnabled(enabled: boolean): boolean {
+  if (!isKingQueenAvailable()) return !enabled;
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  if (!active) return false;
+  if (!!active?.tournament) return false;
   if (active.kingQueenEnabled === enabled) return true;
   commit({
     ...state,
@@ -1448,7 +2420,8 @@ export function addPlayer(
 ): Player | null {
   const trimmed = name.trim();
   if (!trimmed || !isSkillLevel(skillLevel)) return null;
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
+  if (!!getActiveSession(state)?.tournament) return null;
   /* Registry-wide backstop: even if a UI flow forgets to validate, a duplicate
      name can never be registered. */
   if (isPlayerNameTaken(state, trimmed)) return null;
@@ -1470,7 +2443,7 @@ export function updatePlayer(
   playerId: string,
   patch: { name?: string; skillLevel?: SkillLevel },
 ): UpdatePlayerResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   if (patch.name === undefined && patch.skillLevel === undefined) {
     return { ok: true };
   }
@@ -1500,11 +2473,18 @@ export function updatePlayer(
   return { ok: true };
 }
 
+export function canJoinOpenPlayQueue(session: Session | undefined, id: string): boolean {
+  if (!session || session.tournament || session.waitingQueue.includes(id)) return false;
+  if (session.kingQueenWaitingQueue?.includes(id) || session.kingQueenTeams?.some(team => !team.archivedAt && team.playerIds.includes(id))) return false;
+  if (session.kingQueenAssignments?.some(a => ["reserved", "playing", "failed", "proposed"].includes(a.status) && a.selectedPlayerIds.includes(id))) return false;
+  return ![...getLiveMatches(session), ...session.queuedGames].some(game => game.teamA.includes(id) || game.teamB.includes(id));
+}
+
 export function checkInPlayer(playerId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
-  if (!active) return false;
-  if (active.playerIds.includes(playerId)) return false;
+  if (!active || !!active?.tournament) return false;
+  if (!canJoinOpenPlayQueue(active, playerId)) return false;
   if (!state.players.some((player) => player.id === playerId)) return false;
   commit({
     ...state,
@@ -1512,8 +2492,8 @@ export function checkInPlayer(playerId: string): boolean {
       session.id === active.id
         ? {
             ...session,
-            playerIds: [...session.playerIds, playerId],
-            waitingQueue: [...session.waitingQueue, playerId],
+            playerIds: session.playerIds.includes(playerId) ? session.playerIds : [...session.playerIds, playerId],
+            waitingQueue: isTournamentRegistrationActive(session) ? session.waitingQueue : [...session.waitingQueue, playerId],
           }
         : session,
     ),
@@ -1522,8 +2502,9 @@ export function checkInPlayer(playerId: string): boolean {
 }
 
 export function removeFromQueue(playerId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
+  if (!!active?.tournament) return false;
   if (!active || !active.waitingQueue.includes(playerId)) return false;
   if (isKingQueenPlayerPending(active, playerId)) return false;
   commit({
@@ -1545,8 +2526,9 @@ export function moveInQueue(
   playerId: string,
   direction: "up" | "down",
 ): void {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
+  if (!!active?.tournament) return;
   if (!active) return;
   const index = active.waitingQueue.indexOf(playerId);
   if (index < 0) return;
@@ -1580,11 +2562,12 @@ export type StartGameResult =
   | { ok: false; error: string };
 
 export function startGame(input: StartGameInput): StartGameResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) {
     return { ok: false, error: "There is no active session." };
   }
+  if (!!active?.tournament) return { ok: false, error: "Regular Open Play matchmaking is paused during Tournament Mode." };
   const teamA = [...new Set(input.teamA)];
   const teamB = [...new Set(input.teamB)];
   const picked = [...teamA, ...teamB];
@@ -1594,6 +2577,8 @@ export function startGame(input: StartGameInput): StartGameResult {
   if (picked.length !== 4 || new Set(picked).size !== 4) {
     return { ok: false, error: "Pick 4 different players — no doubles." };
   }
+  const partnershipError = validateLockedPartnerTeams(active, teamA, teamB);
+  if (partnershipError) return { ok: false, error: partnershipError };
   const court = getCourts(active).find((candidate) => candidate.id === input.courtId);
   if (!court) {
     return { ok: false, error: "That court does not exist." };
@@ -1684,7 +2669,9 @@ function validateQueuedTeams(
   teamA: string[],
   teamB: string[],
   excludeGameId?: string,
+  preserveGrandfathered = false,
 ): { ok: true; picked: string[] } | { ok: false; error: string } {
+  if (!!active?.tournament) return { ok: false, error: "Regular Open Play matchmaking is paused during Tournament Mode." };
   const a = [...new Set(teamA)];
   const b = [...new Set(teamB)];
   const picked = [...a, ...b];
@@ -1693,6 +2680,10 @@ function validateQueuedTeams(
   }
   if (new Set(picked).size !== 4) {
     return { ok: false, error: "Pick 4 different players — no doubles." };
+  }
+  if (!preserveGrandfathered) {
+    const partnershipError = validateLockedPartnerTeams(active, a, b);
+    if (partnershipError) return { ok: false, error: partnershipError };
   }
   const playing = getPlayingPlayerIds(active);
   const reserved = new Set(getQueuedPlayerIds(active, excludeGameId));
@@ -1726,18 +2717,20 @@ function validateQueuedTeams(
 }
 
 export function addQueuedGame(input: QueueGameInput): QueueGameResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return { ok: false, error: "There is no active session." };
   const validation = validateQueuedTeams(active, input.teamA, input.teamB);
   if (!validation.ok) return validation;
   const picked = validation.picked;
+  const createdAt = new Date().toISOString();
   const game: QueuedGame = {
     id: createId(),
     sessionId: active.id,
     teamA: picked.slice(0, 2),
     teamB: picked.slice(2, 4),
-    createdAt: new Date().toISOString(),
+    createdAt,
+    queuePriorityAt: Object.fromEntries(picked.map((id) => [id, active.queueEnteredAt?.[id] ?? createdAt])),
     ranked: typeof input.ranked === "boolean" ? input.ranked : true,
     courtId: input.courtId,
     kingQueenAssignmentId: input.kingQueenAssignmentId,
@@ -1761,6 +2754,83 @@ export function addQueuedGame(input: QueueGameInput): QueueGameResult {
   return { ok: true, game };
 }
 
+export type RemoveQueuedPlayerResult = { ok: true } | { ok: false; error: string };
+
+export function removeQueuedPlayerFromGame(gameId: string, playerId: string): RemoveQueuedPlayerResult {
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  if (!active) return { ok: false, error: "There is no active session." };
+  if (!!active?.tournament) return { ok: false, error: "The Open Play Game Queue is paused during Tournament Mode." };
+  const game = active.queuedGames.find((item) => item.id === gameId);
+  if (!game || game.kingQueenAssignmentId) return { ok: false, error: "Only standard scheduled games can be repaired." };
+  const assignedPlayers = gamePlayersForStore(game);
+  if (assignedPlayers.length > 4 || new Set(assignedPlayers).size !== assignedPlayers.length) return { ok: false, error: "This scheduled game is not valid enough to edit safely." };
+  if (!assignedPlayers.includes(playerId)) return { ok: false, error: "That player is no longer assigned to this game." };
+  if (!active.playerIds.includes(playerId)) return { ok: false, error: "That player is no longer checked into the session." };
+  if (getPlayingPlayerIds(active).includes(playerId)) return { ok: false, error: "That player is already in a live match." };
+  if (active.lockInPartnersEnabled === true && (active.lockInPartners ?? []).some((pair) => pair.locked && (pair.player1Id === playerId || pair.player2Id === playerId))) {
+    return { ok: false, error: "Unlock this player's locked partnership before removing them from a scheduled game." };
+  }
+  const incomplete = createIncompleteGame(game, playerId);
+  if (!incomplete) return { ok: false, error: "This game or player cannot be changed safely." };
+  const priorityAt = game.queuePriorityAt?.[playerId] ?? game.createdAt;
+  let nextState: AppState = {
+    ...state,
+    sessions: state.sessions.map((session) => session.id === active.id ? {
+      ...session,
+      queuedGames: session.queuedGames.map((item) => item.id === gameId ? incomplete : item),
+      waitingQueue: [...session.waitingQueue.filter((id) => id !== playerId), playerId],
+      queueEnteredAt: { ...(session.queueEnteredAt ?? {}), [playerId]: priorityAt },
+    } : session),
+  };
+  const repairPlan = buildAutoFixPlan(nextState, active.id);
+  if (repairPlan?.unresolved.length) {
+    const reasons = new Map(repairPlan.unresolved.map((item) => [item.gameId, item.reason]));
+    nextState = {
+      ...nextState,
+      sessions: nextState.sessions.map((session) => session.id === active.id
+        ? {
+            ...session,
+            queuedGames: session.queuedGames.map((item) => {
+              const reason = reasons.get(item.id);
+              return reason && item.repair
+                ? { ...item, repair: { ...item.repair, status: "unresolved" as const, reason } }
+                : item;
+            }),
+          }
+        : session),
+    };
+  }
+  commit(nextState);
+  return { ok: true };
+}
+
+function gamePlayersForStore(game: QueuedGame): string[] {
+  return [...game.teamA, ...game.teamB].filter(Boolean);
+}
+
+export function previewAutoFixQueue() {
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  return active && !!!active?.tournament ? buildAutoFixPlan(state, active.id) : null;
+}
+
+export function applyAutoFixQueue(expectedToken: string): { ok: true; preview: ReturnType<typeof previewAutoFixQueue> } | { ok: false; error: string } {
+  if (serverPersistence && (serverWriteBlocked || recoveredPendingIntent)) {
+    return { ok: false, error: "Resolve the pending server save before applying queue repairs." };
+  }
+  const state = getMutationSnapshot();
+  const active = getActiveSession(state);
+  if (!active) return { ok: false, error: "There is no active session." };
+  if (!!active?.tournament) return { ok: false, error: "Auto Fix is paused during Tournament Mode." };
+  const plan = buildAutoFixPlan(state, active.id);
+  if (!plan) return { ok: false, error: "There is no active session." };
+  if (plan.token !== expectedToken) return { ok: false, error: "The queue changed after preview. Review the updated repair plan." };
+  if (!plan.hasChanges) return { ok: false, error: "No legal queue repair can be applied right now." };
+  commit({ ...state, sessions: state.sessions.map((session) => session.id === active.id ? plan.nextSession : session) });
+  return { ok: true, preview: plan };
+}
+
 export type KingQueenProposalInput = {
   selectedPlayerIds: string[];
   teamA: string[];
@@ -1770,7 +2840,7 @@ export type KingQueenProposalInput = {
 
 /* Persist a single proposal from the King & Queen FIFO queue. */
 export function prepareKingQueenAssignment(input: KingQueenProposalInput): KingQueenAssignment | null {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active) || getKingQueenAssignments(active).some((item) => ["proposed", "failed"].includes(item.status) && !item.queuedGameId)) return null;
   const selected = input.selectedPlayerIds;
@@ -1799,7 +2869,7 @@ export type KingQueenActionResult =
 /* Admin confirmation atomically pins a session court, creates the existing
    Game Queue reservation, and removes those four players from the FIFO list. */
 export function confirmKingQueenAssignment(assignmentId: string, courtId: string): KingQueenActionResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return { ok: false, error: "There is no active session." };
   if (!isKingQueenEnabled(active)) return { ok: false, error: "King & Queen of the Court is coming soon and is currently unavailable." };
@@ -1847,7 +2917,7 @@ export function confirmKingQueenAssignment(assignmentId: string, courtId: string
 }
 
 export function dismissKingQueenAssignment(assignmentId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return false;
   const assignment = getKingQueenAssignments(active).find((item) => item.id === assignmentId);
@@ -1861,7 +2931,7 @@ export function dismissKingQueenAssignment(assignmentId: string): boolean {
 }
 
 export function markKingQueenAssignmentFailed(queuedGameId: string, error: string): void {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active || !isKingQueenEnabled(active)) return;
   const game = active.queuedGames.find((item) => item.id === queuedGameId);
@@ -1875,9 +2945,10 @@ export function editQueuedGame(
   gameId: string,
   input: QueueGameInput,
 ): QueueGameResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return { ok: false, error: "There is no active session." };
+  if (!!active?.tournament) return { ok: false, error: "The Open Play Game Queue is paused during Tournament Mode." };
   const existing = active.queuedGames.find((game) => game.id === gameId);
   if (!existing) {
     return { ok: false, error: "That queued game no longer exists." };
@@ -1885,12 +2956,15 @@ export function editQueuedGame(
   if (existing.kingQueenAssignmentId) {
     return { ok: false, error: "King and Queen teams are fixed. Remove the queued assignment to release its players." };
   }
-  const validation = validateQueuedTeams(active, input.teamA, input.teamB, gameId);
+  const sameTeams = (left: string[], right: string[]) => left.length === right.length && [...left].sort().every((id, index) => id === [...right].sort()[index]);
+  const unchanged = (sameTeams(existing.teamA, input.teamA) && sameTeams(existing.teamB, input.teamB)) || (sameTeams(existing.teamA, input.teamB) && sameTeams(existing.teamB, input.teamA));
+  const validation = validateQueuedTeams(active, input.teamA, input.teamB, gameId, unchanged);
   if (!validation.ok) return validation;
   const picked = validation.picked;
   const previous = [...existing.teamA, ...existing.teamB];
   const newlyReserved = picked.filter((id) => !previous.includes(id));
   const released = previous.filter((id) => !picked.includes(id));
+  const editedAt = new Date().toISOString();
   commit({
     ...state,
     sessions: state.sessions.map((session) =>
@@ -1904,7 +2978,9 @@ export function editQueuedGame(
                     ...game,
                     teamA: picked.slice(0, 2),
                     teamB: picked.slice(2, 4),
+                    repair: undefined,
                     ranked: typeof input.ranked === "boolean" ? input.ranked : (existing?.ranked !== false),
+                    queuePriorityAt: Object.fromEntries(picked.map((id) => [id, existing.queuePriorityAt?.[id] ?? active.queueEnteredAt?.[id] ?? existing.createdAt ?? editedAt])),
                   }
                 : game,
             ),
@@ -1920,13 +2996,14 @@ export function editQueuedGame(
         : session,
     ),
   });
-  return { ok: true, game: { ...existing, teamA: picked.slice(0, 2), teamB: picked.slice(2, 4) } };
+  return { ok: true, game: { ...existing, teamA: picked.slice(0, 2), teamB: picked.slice(2, 4), repair: undefined } };
 }
 
 export function removeQueuedGame(gameId: string): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return false;
+  if (!!active?.tournament) return false;
   const game = active.queuedGames.find((candidate) => candidate.id === gameId);
   if (!game) return false;
   if (game.kingQueenAssignmentId && !isKingQueenEnabled(active)) return false;
@@ -1934,6 +3011,9 @@ export function removeQueuedGame(gameId: string): boolean {
     ? getKingQueenAssignments(active).find((item) => item.id === game.kingQueenAssignmentId)
     : undefined;
   const freed = [...new Set(assignment ? [...assignment.selectedPlayerIds] : [...game.teamA, ...game.teamB])];
+  const queueEnteredAt = game.repair
+    ? { ...(active.queueEnteredAt ?? {}), ...Object.fromEntries(freed.map((id) => [id, game.queuePriorityAt?.[id] ?? game.createdAt])) }
+    : active.queueEnteredAt;
   commit({
     ...state,
     sessions: state.sessions.map((session) =>
@@ -1945,6 +3025,7 @@ export function removeQueuedGame(gameId: string): boolean {
             ),
             /* Removing a queued game frees its players for the waiting queue. */
             waitingQueue: [...session.waitingQueue.filter((id) => !freed.includes(id)), ...freed],
+            ...(game.repair ? { queueEnteredAt } : {}),
             kingQueenWaitingQueue: (session.kingQueenWaitingQueue ?? []).filter((id) => !freed.includes(id)),
             kingQueenAssignments: getKingQueenAssignments(session).map((assignment) =>
               assignment.id === game.kingQueenAssignmentId
@@ -1962,9 +3043,10 @@ export function moveQueuedGame(
   gameId: string,
   direction: "up" | "down",
 ): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return false;
+  if (!!active?.tournament) return false;
   const index = active.queuedGames.findIndex((game) => game.id === gameId);
   if (index < 0) return false;
   if (!isKingQueenEnabled(active) && active.queuedGames[index]?.kingQueenAssignmentId) return false;
@@ -1991,11 +3073,15 @@ export function startQueuedGame(
   gameId: string,
   courtId: string,
 ): StartGameResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return { ok: false, error: "There is no active session." };
+  if (!!active?.tournament) return { ok: false, error: "Regular Open Play matchmaking is paused during Tournament Mode." };
   const game = active.queuedGames.find((candidate) => candidate.id === gameId);
   if (!game) return { ok: false, error: "That queued game no longer exists." };
+  if (game.repair || game.teamA.length !== 2 || game.teamB.length !== 2 || new Set([...game.teamA, ...game.teamB]).size !== 4) {
+    return { ok: false, error: "This scheduled game is incomplete. Use Auto Fix or remove it before starting." };
+  }
   if (game.kingQueenAssignmentId && !isKingQueenEnabled(active)) {
     return { ok: false, error: "King & Queen of the Court is coming soon; this reservation is preserved." };
   }
@@ -2071,7 +3157,7 @@ function settleMatch(
   match: Match,
   patch: Partial<Pick<Match, "status" | "winner">>,
 ): boolean {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const active = getActiveSession(state);
   if (!active) return false;
   const assignment = match.kingQueenAssignmentId
@@ -2138,7 +3224,7 @@ function settleMatch(
 }
 
 function findLiveMatch(matchId: string): Match | undefined {
-  const active = getActiveSession(getSnapshot());
+  const active = getActiveSession(getMutationSnapshot());
   if (!active) return undefined;
   return active.matches.find(
     (candidate) => candidate.id === matchId && candidate.status === "live",
@@ -2221,7 +3307,7 @@ export function editMatchResult(
   if (winner !== "A" && winner !== "B") {
     return { ok: false, error: "Winner must be Team A or Team B." };
   }
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const found = findStoredMatch(state, matchId);
   if (!found) {
     return { ok: false, error: "That match no longer exists." };
@@ -2250,7 +3336,7 @@ export function editMatchResult(
    winner. Same-status call is rejected: an already-voided match cannot be
    resurrected through a re-void. */
 export function voidMatch(matchId: string): MatchEditResult {
-  const state = getSnapshot();
+  const state = getMutationSnapshot();
   const found = findStoredMatch(state, matchId);
   if (!found) {
     return { ok: false, error: "That match no longer exists." };

@@ -14,9 +14,11 @@ import {
 } from "@/app/wrenque/components/icons";
 import FitText from "@/app/wrenque/components/fit-text";
 import QueueGameModal from "@/app/wrenque/components/queue-game-modal";
+import QueueAutoFix from "@/app/wrenque/components/queue-auto-fix";
 import StartQueuedGameModal from "@/app/wrenque/components/start-queued-game-modal";
 import { useWrenQue } from "@/app/wrenque/hooks/use-wrenque";
 import { KING_QUEEN_AVAILABLE } from "@/app/wrenque/lib/feature-availability";
+import RemoveIconButton from "@/app/wrenque/components/remove-icon-button";
 
 const DISPLAY_PATH = "/wrenque/display/game-queue";
 const DISPLAY_WINDOW_NAME = "wrenque-game-queue-display";
@@ -33,25 +35,39 @@ function TeamSide({
   playerIds,
   state,
   getPlayer,
+  onRemovePlayer,
+  vacancies = [],
 }: {
   label: string;
   playerIds: string[];
   state: ReturnType<typeof useWrenQue>["state"];
   getPlayer: ReturnType<typeof useWrenQue>["getPlayer"];
+  onRemovePlayer?: (playerId: string) => void;
+  vacancies?: Array<{ team: "A" | "B"; index: 0 | 1 }>;
 }) {
+  const side = label === "Team A" ? "A" : "B";
+  const playerForSlot = (slot: 0 | 1) => {
+    if (vacancies.some((vacancy) => vacancy.team === side && vacancy.index === slot)) return undefined;
+    const arrayIndex = ([0, 1] as const).filter((index) => index < slot && !vacancies.some((vacancy) => vacancy.team === side && vacancy.index === index)).length;
+    return playerIds[arrayIndex];
+  };
   return (
     <div className="min-w-0 flex-1">
       <p className="text-xs font-semibold uppercase tracking-wide text-wq-ink-mute">
         {label}
       </p>
-      <FitText
-        className="mt-1 font-medium text-wq-ink"
-        maxFontSize={14}
-        minFontSize={11}
-        text={playerIds
-          .map((id) => (getPlayer(state, id) ? getPlayer(state, id)!.name : "—"))
-          .join(" / ")}
-      />
+      <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
+        {[0, 1].map((index) => {
+          const playerId = playerForSlot(index as 0 | 1);
+          if (!playerId) return <span key={label + index} className="rounded-md bg-[#fafbfe] px-2 py-1 text-sm italic text-wq-ink-mute">Open slot</span>;
+          return (
+            <span key={playerId} className="inline-flex max-w-full items-center gap-1 rounded-md bg-[#fafbfe] pl-2 text-sm font-medium text-wq-ink">
+              <FitText className="max-w-36" maxFontSize={14} minFontSize={11} text={getPlayer(state, playerId)?.name ?? "Unknown player"} />
+              {onRemovePlayer ? <RemoveIconButton label={"Remove " + (getPlayer(state, playerId)?.name ?? "player") + " from Game " + label} title="Remove from Game" onClick={() => onRemovePlayer(playerId)} /> : null}
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -64,6 +80,7 @@ function QueuedGameCard({
   onStart,
   onRemove,
   onRemoveReservedPlayer,
+  onRemoveFromGame,
   onMove,
 }: {
   game: QueuedGame;
@@ -73,11 +90,13 @@ function QueuedGameCard({
   onStart: () => void;
   onRemove: () => void;
   onRemoveReservedPlayer: (playerId: string) => void;
+  onRemoveFromGame: (playerId: string) => { ok: true } | { ok: false; error: string };
   onMove: (direction: "up" | "down") => void;
 }) {
   const { state, getPlayer, getActiveSession } = useWrenQue();
   const [removalCandidateId, setRemovalCandidateId] = useState("");
   const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const [removalError, setRemovalError] = useState("");
   const session = getActiveSession(state);
   const linkedAssignment = game.kingQueenAssignmentId
     ? session?.kingQueenAssignments?.find((item) => item.id === game.kingQueenAssignmentId)
@@ -93,6 +112,7 @@ function QueuedGameCard({
       <header className="flex items-center gap-2 border-b border-wq-border px-4 py-2.5">
         <span className="wq-badge wq-badge-soft">Game {position + 1}</span>
         {game.kingQueenAssignmentId ? <span className="wq-badge wq-badge-soft">King &amp; Queen · Court {game.courtId?.replace("court-", "") ?? "—"}{linkedAssignment?.status === "failed" ? " · Needs retry" : ""}</span> : null}
+        {game.repair ? <span className="wq-badge wq-badge-soft">Incomplete</span> : null}
         <span className="ml-auto flex items-center gap-1">
           <button
             type="button"
@@ -123,6 +143,8 @@ function QueuedGameCard({
           playerIds={game.teamA}
           state={state}
           getPlayer={getPlayer}
+          vacancies={game.repair?.vacancies}
+          onRemovePlayer={!game.kingQueenAssignmentId ? (playerId) => { const result = onRemoveFromGame(playerId); if (!result.ok) setRemovalError(result.error); else setRemovalError(""); } : undefined}
         />
         <span className="shrink-0 rounded-full bg-[#eceef5] px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wider text-wq-ink-soft">
           VS
@@ -132,8 +154,12 @@ function QueuedGameCard({
           playerIds={game.teamB}
           state={state}
           getPlayer={getPlayer}
+          vacancies={game.repair?.vacancies}
+          onRemovePlayer={!game.kingQueenAssignmentId ? (playerId) => { const result = onRemoveFromGame(playerId); if (!result.ok) setRemovalError(result.error); else setRemovalError(""); } : undefined}
         />
       </div>
+
+      {removalError ? <p role="alert" className="border-t border-wq-border px-4 py-2 text-sm text-[#b4232a]">{removalError}</p> : null}
 
       {canRemoveReservedPlayer && linkedAssignment ? (
         <div className="border-t border-wq-border px-4 py-3">
@@ -164,9 +190,9 @@ function QueuedGameCard({
           <PencilIcon className="h-4 w-4" />
           Edit
         </button> : null}
-        <button type="button" className="wq-btn wq-btn-primary" disabled={pausedKingQueenGame} title={pausedKingQueenGame ? "King & Queen is coming soon." : undefined} onClick={onStart}>
+        <button type="button" className="wq-btn wq-btn-primary" disabled={pausedKingQueenGame || !!game.repair} title={game.repair ? "Start unavailable until four players are assigned." : pausedKingQueenGame ? "King & Queen is coming soon." : undefined} onClick={onStart}>
           <PlayCircleIcon className="h-4 w-4" />
-          {linkedAssignment?.status === "failed" ? "Retry assignment" : "Start"}
+          {game.repair ? "Incomplete" : linkedAssignment?.status === "failed" ? "Retry assignment" : "Start"}
         </button>
         <button
           type="button"
@@ -191,6 +217,7 @@ export default function GameQueue() {
     getQueuedGames,
     moveQueuedGame,
     removeQueuedGame,
+    removeQueuedPlayerFromGame,
     removeKingQueenReservedPlayer,
   } = useWrenQue();
   const [modal, setModal] = useState<QueueModalState>(null);
@@ -264,6 +291,7 @@ export default function GameQueue() {
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <QueueAutoFix />
           {shared ? (
             <button
               type="button"
@@ -336,6 +364,7 @@ export default function GameQueue() {
               onEdit={() => setModal({ kind: "edit", game })}
               onStart={() => setModal({ kind: "start", game })}
               onRemove={() => removeQueuedGame(game.id)}
+              onRemoveFromGame={(playerId) => removeQueuedPlayerFromGame(game.id, playerId)}
               onRemoveReservedPlayer={(playerId) => removeKingQueenReservedPlayer(game.id, playerId)}
               onMove={(direction) => moveQueuedGame(game.id, direction)}
             />

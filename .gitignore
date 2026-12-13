@@ -42,6 +42,8 @@ yarn-error.log*
 # %LOCALAPPDATA%\Temp\opencode\. These patterns are a safety net for the day
 # somebody runs a script from the project root instead.
 /qa-shots/
+/.qa-tournament-activation-20261129/
+__pycache__/
 *.pid
 
 # os / editor / sync noise (this working tree is OneDrive-backed)

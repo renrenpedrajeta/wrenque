@@ -5,6 +5,9 @@ import type { NextConfig } from "next";
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
+  experimental: {
+    serverActions: { bodySizeLimit: "6mb" },
+  },
   // Pinned so builds don't depend on lockfiles in ancestor directories.
   turbopack: {
     root: projectRoot,

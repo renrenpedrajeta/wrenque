@@ -7,7 +7,7 @@ import PlayerForm from "@/app/wrenque/components/player-form";
 import { SkillBadge } from "@/app/wrenque/components/skill-select";
 import { CheckCircleIcon, SearchIcon } from "@/app/wrenque/components/icons";
 import { useWrenQue } from "@/app/wrenque/hooks/use-wrenque";
-import { duplicateNameError, type SkillLevel } from "@/app/wrenque/lib/store";
+import { canJoinOpenPlayQueue, duplicateNameError, type SkillLevel } from "@/app/wrenque/lib/store";
 
 export default function AddPlayerModal({ onClose }: { onClose: () => void }) {
   const {
@@ -104,7 +104,7 @@ export default function AddPlayerModal({ onClose }: { onClose: () => void }) {
 
           <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1">
             {savedPlayers.map((player) => {
-              const checkedIn = isInSession(state, player.id);
+              const checkedIn = isInSession(state, player.id) && !canJoinOpenPlayQueue(active, player.id);
               return (
                 <li
                   key={player.id}

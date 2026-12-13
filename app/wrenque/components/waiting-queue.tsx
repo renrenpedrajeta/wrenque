@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { ChevronDownIcon, ChevronUpIcon, SearchIcon, UserPlusIcon, XIcon } from "@/app/wrenque/components/icons";
+import { ChevronDownIcon, ChevronUpIcon, SearchIcon, UserPlusIcon } from "@/app/wrenque/components/icons";
+import RemoveIconButton from "@/app/wrenque/components/remove-icon-button";
 import { useNow } from "@/app/wrenque/hooks/use-now";
 import { useWrenQue } from "@/app/wrenque/hooks/use-wrenque";
 import { SkillBadge } from "@/app/wrenque/components/skill-select";
@@ -64,7 +65,7 @@ export default function WaitingQueue({ onAddPlayer }: { onAddPlayer: () => void 
                 <td className="wq-td"><div className="flex items-center justify-end gap-1">
                   <button type="button" className="wq-btn wq-btn-ghost h-8 w-8 p-0" aria-label={`Move ${row.player.name} up`} disabled={row.index === 0 || row.isPending || isKingQueenPlayerPending(session, waitingIds[row.index - 1] ?? "")} onClick={() => moveInQueue(row.player.id, "up")}><ChevronUpIcon className="h-4 w-4" /></button>
                   <button type="button" className="wq-btn wq-btn-ghost h-8 w-8 p-0" aria-label={`Move ${row.player.name} down`} disabled={row.index === rows.length - 1 || row.isPending || isKingQueenPlayerPending(session, waitingIds[row.index + 1] ?? "")} onClick={() => moveInQueue(row.player.id, "down")}><ChevronDownIcon className="h-4 w-4" /></button>
-                  <button type="button" className="wq-btn wq-btn-ghost h-8 w-8 p-0 text-wq-ink-mute" aria-label={`Remove ${row.player.name} from queue`} title="Remove from queue" disabled={row.isPending} onClick={() => removeFromQueue(row.player.id)}><XIcon className="h-4 w-4" /></button>
+                  <RemoveIconButton label={`Remove ${row.player.name} from queue`} title="Remove from queue" disabled={row.isPending} onClick={() => removeFromQueue(row.player.id)} />
                 </div></td>
               </tr>
             ))}</tbody>

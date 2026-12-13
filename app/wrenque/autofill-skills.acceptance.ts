@@ -65,6 +65,14 @@ const waitResult = generateAutoFill(state(waitPlayers, [waitSession]), waitSessi
 assert(!("error" in waitResult) && !waitResult.teamA.concat(waitResult.teamB).includes("a"), "shortest waiter should fall outside first four when games are equal");
 console.log("PASS longer queue wait breaks equal games-played candidate priority");
 
+const mixedSkills = waitPlayers.map(p => p.id === "e" ? player("e", "advanced") : p);
+for (const winnersVsLosersEnabled of [false, true]) {
+  const active = { ...waitSession, winnersVsLosersEnabled };
+  const proposal = generateAutoFill(state(mixedSkills, [active]), active, filters);
+  assert(!("error" in proposal) && [...proposal.teamA, ...proposal.teamB].includes("e"),
+    "team balance must not displace the longest-waiting eligible player");
+}
+
 const gamesPlayers = Array.from({ length: 13 }, (_, index) => player(`p${String(index).padStart(2, "0")}`, "lower-intermediate"));
 const gamesSession = session(gamesPlayers.map((p) => p.id), [match(["p00", "x"], ["y", "z"])]);
 const gamesResult = generateAutoFill(state(gamesPlayers, [gamesSession]), gamesSession, filters);

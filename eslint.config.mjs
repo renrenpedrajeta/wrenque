@@ -7,6 +7,7 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Override default ignores of eslint-config-next.
   globalIgnores([
+    ".qa-tournament-activation-20261129/**",
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",

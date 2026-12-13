@@ -5,19 +5,25 @@ import { usePathname } from "next/navigation";
 
 import {
   CourtIcon,
+  DownloadIcon,
   FlagIcon,
   ListIcon,
+  LockIcon,
+  PowerIcon,
   SettingsIcon,
   TrophyIcon,
   UsersIcon,
   WrenMarkIcon,
 } from "@/app/wrenque/components/icons";
+import { logoutAction } from "@/app/auth/actions";
 
 const NAV_ITEMS = [
-  { id: "live-session", label: "Live session", href: "/wrenque", icon: CourtIcon },
+  { id: "live-session", label: "Live sessions", href: "/wrenque", icon: CourtIcon },
   { id: "players", label: "Players", href: "/wrenque/players", icon: UsersIcon },
   { id: "rankings", label: "Rankings", href: "/wrenque/leaderboard", icon: TrophyIcon },
   { id: "match-history", label: "Match history", href: "/wrenque#match-history", icon: ListIcon },
+  { id: "backup-migration", label: "Backup & migration", href: "/venue-data-migration", icon: DownloadIcon },
+  { id: "account-security", label: "Account security", href: "/account/security", icon: LockIcon },
   { id: "settings", label: "Settings", href: "/wrenque/settings", icon: SettingsIcon },
 ];
 
@@ -50,23 +56,31 @@ export default function Sidebar() {
       <div className="wq-sidebar-line mx-2 mt-6" />
 
       <nav aria-label="WrenQue" className="mt-4 flex flex-col gap-1 px-1">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.map((item, index) => {
           const Icon = item.icon;
           const active = isActive(item.id, pathname);
           return (
-            <Link
-              key={item.id}
-              href={item.href}
-              className="wq-nav-item"
-              {...(active ? { "data-active": true } : {})}
-              aria-current={active ? "page" : undefined}
-            >
-              <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" />
-              <span className="truncate">{item.label}</span>
-              {active ? <FlagIcon className="ml-auto h-3.5 w-3.5 shrink-0 opacity-80" /> : null}
-            </Link>
+            <div key={item.id}>
+              {index === 4 ? <div className="wq-sidebar-line mx-2 mb-2 mt-3" /> : null}
+              <Link
+                href={item.href}
+                className="wq-nav-item"
+                {...(active ? { "data-active": true } : {})}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" />
+                <span className="truncate">{item.label}</span>
+                {active ? <FlagIcon className="ml-auto h-3.5 w-3.5 shrink-0 opacity-80" /> : null}
+              </Link>
+            </div>
           );
         })}
+        <form action={logoutAction} className="mt-1">
+          <button className="wq-nav-item wq-nav-signout" type="submit">
+            <PowerIcon className="h-[1.125rem] w-[1.125rem] shrink-0" />
+            <span>Sign out</span>
+          </button>
+        </form>
       </nav>
 
       <div className="mt-auto px-2">

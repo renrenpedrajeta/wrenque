@@ -6,11 +6,13 @@ import { XIcon } from "@/app/wrenque/components/icons";
 
 export default function Modal({
   title,
+  icon,
   onClose,
   widthClassName = "max-w-md",
   children,
 }: {
   title: string;
+  icon?: ReactNode;
   onClose: () => void;
   widthClassName?: string;
   children: ReactNode;
@@ -37,7 +39,7 @@ export default function Modal({
         className={`wq-card my-8 w-full ${widthClassName} p-5 sm:p-6`}
       >
         <div className="flex items-center justify-between gap-3">
-          <h2 className="wq-title">{title}</h2>
+          {icon ?? <h2 className="wq-title">{title}</h2>}
           <button
             type="button"
             className="wq-btn wq-btn-ghost h-8 w-8 shrink-0 p-0"
@@ -47,6 +49,7 @@ export default function Modal({
             <XIcon className="h-4 w-4" />
           </button>
         </div>
+        {icon && <h2 className="wq-title mt-3">{title}</h2>}
         <div className="mt-4">{children}</div>
       </div>
     </div>

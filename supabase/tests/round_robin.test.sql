@@ -1,0 +1,14 @@
+begin;
+set local search_path=extensions,public;
+select plan(6);
+create temporary table fixture as select '{"sessions":[{"id":"s","status":"active","tournament":{"schemaVersion":2,"lifecycle":"registration","teams":[],"nextTeamNumber":1}}],"activeSessionId":"s"}'::jsonb as reg;
+alter table fixture add column initialized jsonb;
+update fixture set initialized=jsonb_set(jsonb_set(reg,'{sessions,0,tournament,lifecycle}','"round-robin"'),'{sessions,0,tournament,schedule}','{}');
+select lives_ok('select private.assert_tournament_team_identity_stable(reg, initialized) from fixture','start transition from matching registration');
+select throws_ok('select private.assert_tournament_team_identity_stable(initialized,reg) from fixture','P0001','Official tournament is immutable.','cannot roll back to registration');
+select throws_ok($q$select private.assert_tournament_team_identity_stable(initialized,jsonb_set(initialized,'{sessions,0,tournament,teams}','[{}]')) from fixture$q$,'P0001','Official tournament is immutable.','locked roster');
+select throws_ok('select private.assert_tournament_team_identity_stable(null,initialized) from fixture','P0001','Official tournament is immutable.','cannot insert an initialized tournament directly');
+select lives_ok($q$select private.validate_circle_schedule('{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","rounds":[{"games":[["a","d"],["b","c"]],"bye":null},{"games":[["a","c"],["d","b"]],"bye":null},{"games":[["a","b"],["c","d"]],"bye":null}]}',array['a','b','c','d'])$q$,'canonical pairings pass');
+select throws_ok($q$select private.validate_circle_schedule('{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","rounds":[{"games":[["a","a"]]}, {},{}]}',array['a','b','c','d'])$q$,'P0001','Invalid official pairing.','invalid pair rejected');
+select * from finish();
+rollback;
