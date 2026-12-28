@@ -26,7 +26,7 @@ Store secrets in your local environment or the hosting provider's protected sett
 
 ## Verification
 
-For a production build, set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY for your own development stack before running the build. Next.js evaluates the authenticated player profile route during build discovery. A clean install with both variables empty fails at that step.
+Production builds can run without Supabase credentials. Configure the backend and authentication settings in the hosting environment for signed-in dashboard access.
 
 Run `npm run typecheck`, `npm run lint` and `npm run build`. List named suites with `npm run`. Examples include `npm run test:autofill-skills`, `npm run test:winners-vs-losers` and `npm run test:lock-in-partners`. Run standalone suites with `npx tsx app/wrenque/social-mixer.acceptance.ts` or `npx tsx app/wrenque/tournament-play.acceptance.ts`. Run SQL tests against an isolated local stack with `npx supabase test db --local`. Real controller and Python integration fixtures have separate connection requirements. Verify that every connection targets your disposable stack before running them.
 

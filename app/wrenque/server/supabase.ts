@@ -73,8 +73,8 @@ export async function createSupabaseServerClient(options?: { rememberMe?: boolea
 /** Player Auth uses a separate cookie namespace, so a player's OTP session
  * cannot replace or refresh the Court Owner's established admin session. */
 export async function createPlayerSupabaseServerClient() {
-  const { url, publishableKey } = getSupabaseConfiguration();
   const cookieStore = await cookies();
+  const { url, publishableKey } = getSupabaseConfiguration();
   return createServerClient(url, publishableKey, {
     cookieOptions: { name: PLAYER_AUTH_COOKIE_NAME },
     cookies: {
