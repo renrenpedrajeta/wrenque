@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import { redirect } from "next/navigation";
 import { requireActiveAccount } from "@/app/wrenque/server/venue-access";
 import { logoutAction } from "@/app/auth/actions";
@@ -28,7 +29,7 @@ export default async function VenuesPage({ searchParams }: { searchParams: Promi
     "no-active-venues": "You don’t have access to an active venue yet. Contact your Wrenque administrator.",
   };
   return <main className="wq-auth"><section className="wq-auth-card">
-    <p className="wq-admin-eyebrow">WRENQUE</p><h1>Select a venue</h1>
+    <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /></p><h1>Select a venue</h1>
     <p>Choose a venue to manage.</p>
     {params.error && <p role="alert" className="wq-admin-error">{errors[params.error] ?? "We couldn’t continue. Please try again or contact your Wrenque administrator."}</p>}
     {venues.length ? <div className="wq-auth-form">{venues.map((venue) => <form action={selectVenueAction} key={venue.id}>

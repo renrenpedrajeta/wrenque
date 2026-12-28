@@ -112,168 +112,172 @@ export default function SettingsScreen() {
           </Link>
         </header>
 
-        <section aria-labelledby="matchmaking-modes-title" className="wq-card p-5 sm:p-6">
-          <div>
-            <h2 id="matchmaking-modes-title" className="text-base font-bold uppercase tracking-wide text-wq-ink">
-              Matchmaking Modes
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-wq-ink-soft">
-              {tournamentEnabled ? "Tournament Mode is active. Regular Open Play matchmaking is paused." : "Choose how matches are organized during your session."}
-            </p>
+        <section aria-labelledby="matchmaking-modes-title">
+          <h2 id="matchmaking-modes-title" className="wq-title board-heading">Matchmaking Modes</h2>
+          <div className="board-panel p-5 sm:p-6">
+            <div>
+              <p className="mt-1 text-sm leading-relaxed text-wq-ink-soft">
+                {tournamentEnabled ? "Tournament Mode is active. Regular Open Play matchmaking is paused." : "Choose how matches are organized during your session."}
+              </p>
+            </div>
+            <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {modes.map((mode, index) => (
+                <li key={mode.name} className="flex min-h-24 items-start justify-between gap-3 rounded-xl border border-wq-border bg-[#fafbfe] p-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-wq-ink-mute">{String(index + 1).padStart(2, "0")}</p>
+                    <h3 className="mt-1 text-sm font-bold leading-snug text-wq-ink">{mode.name}</h3>
+                    {"detail" in mode ? <p className="mt-1 text-xs leading-relaxed text-wq-ink-soft">{mode.detail}</p> : null}
+                  </div>
+                  {mode.name in checkedModes ? (
+                    <SettingSwitch
+                      label={mode.name}
+                      checked={checkedModes[mode.name] === true}
+                      disabled={!session || (tournamentEnabled && mode.name !== "Round Robin / Tournament")}
+                      onChange={(checked) => {
+                        if (mode.name === "Social Mixer") setSocialMixerEnabled(checked);
+                        else if (mode.name === "Lock-in Partners") setLockInPartnersEnabled(checked);
+                        else if (mode.name === "Winners vs. Losers") setWinnersVsLosersEnabled(checked);
+                        else if (checked) requestTournamentActivation();
+                        else if (session?.tournament?.lifecycle === "round-robin") {
+                          const t = session.tournament;
+                          setExitId(session.id);
+                          setReview({ snapshot: JSON.stringify(t), id: t.schedule.id, counts: progress(t.schedule, t.play) });
+                          setActivationDialog({ kind: "confirm" });
+                        }
+                        else if (session) { setReview(null); setExitId(session.id); setActivationDialog({ kind: "confirm" }); }
+                      }}
+                    />
+                  ) : (
+                    <span className={`wq-badge shrink-0 ${mode.available ? "wq-badge-live" : "wq-badge-soft"}`}>
+                      {mode.available ? "Available" : "Coming Soon"}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {modes.map((mode, index) => (
-              <li key={mode.name} className="flex min-h-24 items-start justify-between gap-3 rounded-xl border border-wq-border bg-[#fafbfe] p-4">
+        </section>
+
+        <section aria-labelledby="pikol-settings-title">
+          <h2 id="pikol-settings-title" className="wq-title board-heading">KitchenScore Integration</h2>
+          <div className="board-panel p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-5">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-wq-purple-soft text-wq-purple-deep">
+                  <SettingsIcon className="h-5 w-5" />
+                </span>
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-wq-ink-mute">{String(index + 1).padStart(2, "0")}</p>
-                  <h3 className="mt-1 text-sm font-bold leading-snug text-wq-ink">{mode.name}</h3>
-                  {"detail" in mode ? <p className="mt-1 text-xs leading-relaxed text-wq-ink-soft">{mode.detail}</p> : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="wq-badge wq-badge-soft">Local pairing</span>
+                  </div>
+                  <p className="mt-1 max-w-2xl text-sm leading-relaxed text-wq-ink-soft">
+                    Invite an umpire by QR or code for Open Play or Round Robin matches. Turning this off disconnects all umpires.
+                  </p>
                 </div>
-                {mode.name in checkedModes ? (
-                  <SettingSwitch
-                    label={mode.name}
-                    checked={checkedModes[mode.name] === true}
-                    disabled={!session || (tournamentEnabled && mode.name !== "Round Robin / Tournament")}
-                    onChange={(checked) => {
-                      if (mode.name === "Social Mixer") setSocialMixerEnabled(checked);
-                      else if (mode.name === "Lock-in Partners") setLockInPartnersEnabled(checked);
-                      else if (mode.name === "Winners vs. Losers") setWinnersVsLosersEnabled(checked);
-                      else if (checked) requestTournamentActivation();
-                      else if (session?.tournament?.lifecycle === "round-robin") {
-                        const t = session.tournament;
-                        setExitId(session.id);
-                        setReview({ snapshot: JSON.stringify(t), id: t.schedule.id, counts: progress(t.schedule, t.play) });
-                        setActivationDialog({ kind: "confirm" });
-                      }
-                      else if (session) { setReview(null); setExitId(session.id); setActivationDialog({ kind: "confirm" }); }
-                    }}
-                  />
-                ) : (
-                  <span className={`wq-badge shrink-0 ${mode.available ? "wq-badge-live" : "wq-badge-soft"}`}>
-                    {mode.available ? "Available" : "Coming Soon"}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section aria-labelledby="pikol-settings-title" className="wq-card p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-5">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-wq-purple-soft text-wq-purple-deep">
-                <SettingsIcon className="h-5 w-5" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 id="pikol-settings-title" className="text-base font-bold text-wq-ink">
-                    KitchenScore Integration
-                  </h2>
-                  <span className="wq-badge wq-badge-soft">Local pairing</span>
-                </div>
-                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-wq-ink-soft">
-                  Invite an umpire by QR or code for Open Play or Round Robin matches. Turning this off disconnects all umpires.
-                </p>
               </div>
-            </div>
 
-            <SettingSwitch
-              label="KitchenScore Integration"
-              checked={enabled}
-              disabled={!session || (!enabled && (process.env.NODE_ENV !== "development" || getOperationalSyncStatus().mode !== "local"))}
-              onChange={async (checked) => {
-                if (!session) return;
-                if (checked || localStorage.getItem(ownerKey(session.id))) {
-                  try { await manageCourt(session, checked ? "enable" : "disable"); }
-                  catch { window.alert(checked ? "Local pairing is unavailable. Check the Wrenque development configuration." : "Could not disconnect umpires. Please retry."); return; }
-                }
-                if (getActiveSession(getSnapshot())?.id === session.id) setPikolScoreIntegrationEnabled(checked);
-              }}
-            />
-          </div>
-
-          {session ? (
-            <p className="mt-5 flex items-center gap-2 border-t border-wq-border pt-4 text-xs text-wq-ink-mute">
-              <CheckCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Setting applies to <span className="font-semibold text-wq-ink-soft">{session.name}</span> only. New sessions always start Off.
-            </p>
-          ) : (
-            <p role="status" className="mt-5 border-t border-wq-border pt-4 text-sm text-wq-ink-mute">
-              Start a session to configure this option. It is Off by default for every new session.
-            </p>
-          )}
-        </section>
-
-        <section aria-labelledby="voice-announcer-settings-title" className="wq-card p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-5">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-wq-purple-soft text-wq-purple-deep" aria-hidden="true">
-                <span className="text-lg font-bold">♪</span>
-              </span>
-              <div className="min-w-0">
-                <h2 id="voice-announcer-settings-title" className="text-base font-bold text-wq-ink">
-                  Voice Match Announcer
-                </h2>
-                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-wq-ink-soft">
-                  Enable or disable spoken announcements for live matches in this session. Announcements are played manually by the admin.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 flex-col items-end gap-2">
               <SettingSwitch
-                label="Voice Match Announcer"
-                checked={voiceEnabled}
-                disabled={!session}
-                onChange={setVoiceMatchAnnouncerEnabled}
+                label="KitchenScore Integration"
+                checked={enabled}
+                disabled={!session || (!enabled && (process.env.NODE_ENV !== "development" || getOperationalSyncStatus().mode !== "local"))}
+                onChange={async (checked) => {
+                  if (!session) return;
+                  if (checked || localStorage.getItem(ownerKey(session.id))) {
+                    try { await manageCourt(session, checked ? "enable" : "disable"); }
+                    catch { window.alert(checked ? "Local pairing is unavailable. Check the Wrenque development configuration." : "Could not disconnect umpires. Please retry."); return; }
+                  }
+                  if (getActiveSession(getSnapshot())?.id === session.id) setPikolScoreIntegrationEnabled(checked);
+                }}
               />
-              {voiceEnabled ? (
-                <div role="group" aria-label="Announcer voice" className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={selectedVoice === "voice1"}
-                    className={`wq-btn px-4 ${selectedVoice === "voice1" ? "wq-btn-primary" : "wq-btn-ghost"}`}
-                    onClick={() => setVoiceMatchAnnouncerVoice("voice1")}
-                  >
-                    Voice 1
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={selectedVoice === "voice2"}
-                    className={`wq-btn px-4 ${selectedVoice === "voice2" ? "wq-btn-primary" : "wq-btn-ghost"}`}
-                    onClick={() => setVoiceMatchAnnouncerVoice("voice2")}
-                  >
-                    Voice 2
-                  </button>
-                </div>
-              ) : null}
             </div>
-          </div>
 
-          {session ? (
-            <p className="mt-5 flex items-center gap-2 border-t border-wq-border pt-4 text-xs text-wq-ink-mute">
-              <CheckCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Setting applies to <span className="font-semibold text-wq-ink-soft">{session.name}</span> only. New sessions start Off.
-            </p>
-          ) : (
-            <p role="status" className="mt-5 border-t border-wq-border pt-4 text-sm text-wq-ink-mute">
-              Start a session to configure this option. It is Off by default for every new session.
-            </p>
-          )}
-        </section>
-        <section aria-labelledby="account-security-title" className="wq-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
-          <div>
-            <h2 id="account-security-title" className="text-base font-bold text-wq-ink">Account security</h2>
-            <p className="mt-1 text-sm text-wq-ink-soft">Review remembered devices and remove devices you no longer trust.</p>
+            {session ? (
+              <p className="mt-5 flex items-center gap-2 border-t border-wq-border pt-4 text-xs text-wq-ink-mute">
+                <CheckCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Setting applies to <span className="font-semibold text-wq-ink-soft">{session.name}</span> only. New sessions always start Off.
+              </p>
+            ) : (
+              <p role="status" className="mt-5 border-t border-wq-border pt-4 text-sm text-wq-ink-mute">
+                Start a session to configure this option. It is Off by default for every new session.
+              </p>
+            )}
           </div>
-          <Link href="/account/security" className="wq-btn wq-btn-ghost">Manage remembered devices</Link>
         </section>
-        <section aria-labelledby="backup-migration-title" className="wq-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
-          <div>
-            <h2 id="backup-migration-title" className="text-base font-bold text-wq-ink">Backup &amp; migration</h2>
-            <p className="mt-1 text-sm text-wq-ink-soft">Export browser data and review it for import into your venue. Requires venue admin access.</p>
+
+        <section aria-labelledby="voice-announcer-settings-title">
+          <h2 id="voice-announcer-settings-title" className="wq-title board-heading">Voice Match Announcer</h2>
+          <div className="board-panel p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-5">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-wq-purple-soft text-wq-purple-deep" aria-hidden="true">
+                  <span className="text-lg font-bold">♪</span>
+                </span>
+                <div className="min-w-0">
+                  <p className="mt-1 max-w-2xl text-sm leading-relaxed text-wq-ink-soft">
+                    Enable or disable spoken announcements for live matches in this session. Announcements are played manually by the admin.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-col items-end gap-2">
+                <SettingSwitch
+                  label="Voice Match Announcer"
+                  checked={voiceEnabled}
+                  disabled={!session}
+                  onChange={setVoiceMatchAnnouncerEnabled}
+                />
+                {voiceEnabled ? (
+                  <div role="group" aria-label="Announcer voice" className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={selectedVoice === "voice1"}
+                      className={`wq-btn px-4 ${selectedVoice === "voice1" ? "wq-btn-primary" : "wq-btn-ghost"}`}
+                      onClick={() => setVoiceMatchAnnouncerVoice("voice1")}
+                    >
+                      Voice 1
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={selectedVoice === "voice2"}
+                      className={`wq-btn px-4 ${selectedVoice === "voice2" ? "wq-btn-primary" : "wq-btn-ghost"}`}
+                      onClick={() => setVoiceMatchAnnouncerVoice("voice2")}
+                    >
+                      Voice 2
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            {session ? (
+              <p className="mt-5 flex items-center gap-2 border-t border-wq-border pt-4 text-xs text-wq-ink-mute">
+                <CheckCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Setting applies to <span className="font-semibold text-wq-ink-soft">{session.name}</span> only. New sessions start Off.
+              </p>
+            ) : (
+              <p role="status" className="mt-5 border-t border-wq-border pt-4 text-sm text-wq-ink-mute">
+                Start a session to configure this option. It is Off by default for every new session.
+              </p>
+            )}
           </div>
-          <Link href="/venue-data-migration" className="wq-btn wq-btn-ghost">Open backup &amp; migration</Link>
+        </section>
+        <section aria-labelledby="account-security-title">
+          <h2 id="account-security-title" className="wq-title board-heading">Account security</h2>
+          <div className="board-panel flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+            <div>
+              <p className="mt-1 text-sm text-wq-ink-soft">Review remembered devices and remove devices you no longer trust.</p>
+            </div>
+            <Link href="/account/security" className="wq-btn wq-btn-ghost">Manage remembered devices</Link>
+          </div>
+        </section>
+        <section aria-labelledby="backup-migration-title">
+          <h2 id="backup-migration-title" className="wq-title board-heading">Backup &amp; migration</h2>
+          <div className="board-panel flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+            <div>
+              <p className="mt-1 text-sm text-wq-ink-soft">Export browser data and review it for import into your venue. Requires venue admin access.</p>
+            </div>
+            <Link href="/venue-data-migration" className="wq-btn wq-btn-ghost">Open backup &amp; migration</Link>
+          </div>
         </section>
       </main>
       {activationDialog ? (

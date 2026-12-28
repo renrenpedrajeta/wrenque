@@ -4,7 +4,6 @@ import GameQueueDisplay from "@/app/wrenque/display/game-queue/game-queue-displa
 
 export const metadata: Metadata = {
   title: "WrenQue — Game Queue Display",
-  icons: { icon: "/landing/court-mark.webp" },
   description:
     "A player-facing display of the upcoming WrenQue game queue for a TV or external monitor.",
 };

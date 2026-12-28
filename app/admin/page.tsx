@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import { redirect } from "next/navigation";
 import { requireSuperAdmin } from "@/app/wrenque/server/venue-access";
 import { logoutAction } from "@/app/auth/actions";
@@ -34,7 +35,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const primaryAdminByVenue = new Map<string,MembershipRow>(membershipRows
     .filter(m=>m.role==="venue_admin"&&m.membership_status==="active").map(m=>[m.venue_id,m]));
   return <main className="wq-admin">
-    <header className="wq-admin-header"><div><p className="wq-admin-eyebrow">WRENQUE PLATFORM</p><h1>Administration</h1><p>Manage venues, accounts, and venue invitations.</p></div><form action={logoutAction}><button className="wq-admin-secondary">Sign out</button></form></header>
+    <header className="wq-admin-header"><div><p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /> · PLATFORM</p><h1>Administration</h1><p>Manage venues, accounts, and venue invitations.</p></div><form action={logoutAction}><button className="wq-admin-secondary">Sign out</button></form></header>
     {params.error&&<p role="alert" className="wq-admin-error">{params.error}</p>}
     {params.accepted&&<p role="status" className="wq-admin-success">Venue membership accepted.</p>}
     <nav className="wq-admin-tabs" aria-label="Administration sections"><a href="#venues">Venues</a><a href="#users">Users</a><a href="#invitations">Invitations</a></nav>

@@ -27,7 +27,7 @@ function RankBadge({ rank }: { rank: number }) {
 function RankedTable({ rows }: { rows: RankedPlayer[] }) {
   if (rows.length === 0) return null;
   return (
-    <div className="relative mt-4 overflow-hidden">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[36rem] border-collapse">
         <thead>
           <tr>
@@ -117,63 +117,63 @@ export default function Rankings() {
   const isEmpty = completedCount === 0 || rows.length === 0;
 
   return (
-    <section id="rankings" aria-labelledby="rankings-title" className="wq-card p-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <h2 id="rankings-title" className="wq-title">
-          Rankings
-        </h2>
-        <div className="flex rounded-lg border border-wq-border bg-[#fafbfe] p-0.5">
-          <button
-            type="button"
-            className={`wq-btn px-3 py-1.5 text-sm ${
-              mode === "session"
-                ? "wq-btn-soft"
-                : "wq-btn-ghost border-0 bg-transparent"
-            }`}
-            onClick={() => setMode("session")}
-          >
-            This session
-          </button>
-          <button
-            type="button"
-            className={`wq-btn px-3 py-1.5 text-sm ${
-              mode === "allTime"
-                ? "wq-btn-soft"
-                : "wq-btn-ghost border-0 bg-transparent"
-            }`}
-            onClick={() => setMode("allTime")}
-          >
-            All time
-          </button>
+    <section id="rankings" aria-labelledby="rankings-title">
+      <h2 id="rankings-title" className="wq-title board-heading">Rankings</h2>
+      <div className="board-panel">
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3 bg-wq-purple-soft px-4 py-3">
+          <div className="flex rounded-lg border border-wq-border bg-[#fafbfe] p-0.5">
+            <button
+              type="button"
+              className={`wq-btn px-3 py-1.5 text-sm ${
+                mode === "session"
+                  ? "wq-btn-soft"
+                  : "wq-btn-ghost border-0 bg-transparent"
+              }`}
+              onClick={() => setMode("session")}
+            >
+              This session
+            </button>
+            <button
+              type="button"
+              className={`wq-btn px-3 py-1.5 text-sm ${
+                mode === "allTime"
+                  ? "wq-btn-soft"
+                  : "wq-btn-ghost border-0 bg-transparent"
+              }`}
+              onClick={() => setMode("allTime")}
+            >
+              All time
+            </button>
+          </div>
         </div>
-      </div>
 
-      {isEmpty ? (
-        <EmptyState />
-      ) : (
-        <RankedTable rows={rows} />
-      )}
+        {isEmpty ? (
+          <EmptyState />
+        ) : (
+          <RankedTable rows={rows} />
+        )}
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-wq-border pt-3">
-        <p className="flex items-center gap-1.5 text-xs text-wq-ink-mute">
-          <TrophyIcon className="h-3.5 w-3.5" />
-          Sorted by{" "}
-          <span className="font-semibold text-wq-ink-soft">Win rate</span>
-          <ArrowRightIcon className="h-3 w-3" />
-          <span className="font-semibold text-wq-ink-soft">Wins</span>
-          <ArrowRightIcon className="h-3 w-3" />
-          <span className="font-semibold text-wq-ink-soft">Games played</span>
-        </p>
-        <Link
-          href="/wrenque/leaderboard"
-          className="wq-btn wq-btn-ghost text-sm font-semibold"
-          aria-label="Open the session leaderboard"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CrownIcon className="h-4 w-4 text-wq-gold" />
-            View session leaderboard
-          </span>
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-wq-border px-4 py-3">
+          <p className="flex items-center gap-1.5 text-xs text-wq-ink-mute">
+            <TrophyIcon className="h-3.5 w-3.5" />
+            Sorted by{" "}
+            <span className="font-semibold text-wq-ink-soft">Win rate</span>
+            <ArrowRightIcon className="h-3 w-3" />
+            <span className="font-semibold text-wq-ink-soft">Wins</span>
+            <ArrowRightIcon className="h-3 w-3" />
+            <span className="font-semibold text-wq-ink-soft">Games played</span>
+          </p>
+          <Link
+            href="/wrenque/leaderboard"
+            className="wq-btn wq-btn-ghost text-sm font-semibold"
+            aria-label="Open the session leaderboard"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <CrownIcon className="h-4 w-4 text-wq-gold" />
+              View session leaderboard
+            </span>
+          </Link>
+        </div>
       </div>
     </section>
   );

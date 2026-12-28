@@ -7,12 +7,10 @@ import {
   ChevronUpIcon,
   ListIcon,
   PencilIcon,
-  PlayCircleIcon,
   PlusIcon,
   ScreenShareIcon,
   XIcon,
 } from "@/app/wrenque/components/icons";
-import FitText from "@/app/wrenque/components/fit-text";
 import QueueGameModal from "@/app/wrenque/components/queue-game-modal";
 import QueueAutoFix from "@/app/wrenque/components/queue-auto-fix";
 import StartQueuedGameModal from "@/app/wrenque/components/start-queued-game-modal";
@@ -52,27 +50,23 @@ function TeamSide({
     return playerIds[arrayIndex];
   };
   return (
-    <div className="min-w-0 flex-1">
-      <p className="text-xs font-semibold uppercase tracking-wide text-wq-ink-mute">
-        {label}
-      </p>
-      <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
-        {[0, 1].map((index) => {
-          const playerId = playerForSlot(index as 0 | 1);
-          if (!playerId) return <span key={label + index} className="rounded-md bg-[#fafbfe] px-2 py-1 text-sm italic text-wq-ink-mute">Open slot</span>;
-          return (
-            <span key={playerId} className="inline-flex max-w-full items-center gap-1 rounded-md bg-[#fafbfe] pl-2 text-sm font-medium text-wq-ink">
-              <FitText className="max-w-36" maxFontSize={14} minFontSize={11} text={getPlayer(state, playerId)?.name ?? "Unknown player"} />
-              {onRemovePlayer ? <RemoveIconButton label={"Remove " + (getPlayer(state, playerId)?.name ?? "player") + " from Game " + label} title="Remove from Game" onClick={() => onRemovePlayer(playerId)} /> : null}
-            </span>
-          );
-        })}
-      </div>
+    <div className="queue-team" aria-label={label}>
+      {([0, 1] as const).map((index) => {
+        const playerId = playerForSlot(index);
+        if (!playerId) return <em key={index} className="text-sm text-wq-ink-mute">Open slot</em>;
+        const name = getPlayer(state, playerId)?.name ?? "Unknown player";
+        return (
+          <span key={playerId} className="queue-player">
+            <span>{name}</span>
+            {onRemovePlayer && <RemoveIconButton label={`Remove ${name} from ${label}`} title="Remove from game" onClick={() => onRemovePlayer(playerId)} />}
+          </span>
+        );
+      })}
     </div>
   );
 }
 
-function QueuedGameCard({
+function QueuedGameRow({
   game,
   position,
   total,
@@ -101,66 +95,48 @@ function QueuedGameCard({
   const linkedAssignment = game.kingQueenAssignmentId
     ? session?.kingQueenAssignments?.find((item) => item.id === game.kingQueenAssignmentId)
     : undefined;
+  const [expanded, setExpanded] = useState(false);
   const first = position === 0;
   const last = position === total - 1;
   const pausedKingQueenGame = !KING_QUEEN_AVAILABLE && !!game.kingQueenAssignmentId;
   const canRemoveReservedPlayer = !pausedKingQueenGame && !!linkedAssignment?.queuedGameId
     && ["reserved", "failed"].includes(linkedAssignment.status);
 
+  function removePlayer(playerId: string) {
+    const result = onRemoveFromGame(playerId);
+    setRemovalError(result.ok ? "" : result.error);
+  }
+
   return (
-    <article className="wq-card overflow-hidden">
-      <header className="flex items-center gap-2 border-b border-wq-border px-4 py-2.5">
-        <span className="wq-badge wq-badge-soft">Game {position + 1}</span>
-        {game.kingQueenAssignmentId ? <span className="wq-badge wq-badge-soft">King &amp; Queen · Court {game.courtId?.replace("court-", "") ?? "—"}{linkedAssignment?.status === "failed" ? " · Needs retry" : ""}</span> : null}
-        {game.repair ? <span className="wq-badge wq-badge-soft">Incomplete</span> : null}
-        <span className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            className="wq-btn wq-btn-ghost h-8 w-8 p-0"
-            aria-label={`Move game ${position + 1} up`}
-            title="Move up"
-            disabled={first || pausedKingQueenGame}
-            onClick={() => onMove("up")}
-          >
-            <ChevronUpIcon className="h-4 w-4" />
+    <tbody>
+      <tr className="queue-match">
+        <th scope="row" aria-label={`Game ${position + 1}`}>{position + 1}</th>
+        {(["Team A", "vs", "Team B"] as const).map((label) => label === "vs"
+          ? <td key={label} className="queue-versus">vs</td>
+          : <td key={label}><TeamSide label={label} playerIds={label === "Team A" ? game.teamA : game.teamB}
+              state={state} getPlayer={getPlayer} vacancies={game.repair?.vacancies}
+              onRemovePlayer={game.kingQueenAssignmentId ? undefined : removePlayer} /></td>
+        )}
+        <td className="queue-actions"><div>
+          <button type="button" className="wq-btn wq-btn-primary" disabled={pausedKingQueenGame || !!game.repair}
+            title={game.repair ? "Start unavailable until four players are assigned." : undefined} onClick={onStart}>
+            {game.repair ? "Incomplete" : linkedAssignment?.status === "failed" ? "Retry assignment" : "Start"}
           </button>
-          <button
-            type="button"
-            className="wq-btn wq-btn-ghost h-8 w-8 p-0"
-            aria-label={`Move game ${position + 1} down`}
-            title="Move down"
-            disabled={last || pausedKingQueenGame}
-            onClick={() => onMove("down")}
-          >
-            <ChevronDownIcon className="h-4 w-4" />
+          <button type="button" className="wq-btn wq-btn-ghost" aria-label={`Actions for game ${position + 1}`}
+            aria-expanded={expanded} aria-controls={`queue-tools-${game.id}`} onClick={() => setExpanded(!expanded)}>
+            {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
           </button>
-        </span>
-      </header>
-
-      <div className="flex items-center gap-2 px-3 py-4">
-        <TeamSide
-          label="Team A"
-          playerIds={game.teamA}
-          state={state}
-          getPlayer={getPlayer}
-          vacancies={game.repair?.vacancies}
-          onRemovePlayer={!game.kingQueenAssignmentId ? (playerId) => { const result = onRemoveFromGame(playerId); if (!result.ok) setRemovalError(result.error); else setRemovalError(""); } : undefined}
-        />
-        <span className="shrink-0 rounded-full bg-[#eceef5] px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wider text-wq-ink-soft">
-          VS
-        </span>
-        <TeamSide
-          label="Team B"
-          playerIds={game.teamB}
-          state={state}
-          getPlayer={getPlayer}
-          vacancies={game.repair?.vacancies}
-          onRemovePlayer={!game.kingQueenAssignmentId ? (playerId) => { const result = onRemoveFromGame(playerId); if (!result.ok) setRemovalError(result.error); else setRemovalError(""); } : undefined}
-        />
-      </div>
-
-      {removalError ? <p role="alert" className="border-t border-wq-border px-4 py-2 text-sm text-[#b4232a]">{removalError}</p> : null}
-
+        </div></td>
+      </tr>
+      {game.kingQueenAssignmentId && <tr><td colSpan={5} className="px-3 text-sm">King &amp; Queen · Court {game.courtId?.replace("court-", "") ?? "—"}</td></tr>}
+      {removalError && <tr><td colSpan={5} role="alert" className="px-3 text-sm text-red-700">{removalError}</td></tr>}
+      <tr id={`queue-tools-${game.id}`} hidden={!expanded}><td colSpan={5}>
+        <div className="queue-tools">
+          {!game.kingQueenAssignmentId && <button type="button" className="wq-btn wq-btn-ghost" onClick={onEdit}><PencilIcon className="size-4" />Edit</button>}
+          <button type="button" className="wq-btn wq-btn-ghost" disabled={first || pausedKingQueenGame} onClick={() => onMove("up")}>Move up</button>
+          <button type="button" className="wq-btn wq-btn-ghost" disabled={last || pausedKingQueenGame} onClick={() => onMove("down")}>Move down</button>
+          <button type="button" className="wq-btn wq-btn-ghost" disabled={pausedKingQueenGame} onClick={onRemove}>Remove game</button>
+        </div>
       {canRemoveReservedPlayer && linkedAssignment ? (
         <div className="border-t border-wq-border px-4 py-3">
           <div className="flex flex-wrap items-end gap-2">
@@ -185,28 +161,8 @@ function QueuedGameCard({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-wq-border px-4 py-3">
-        {!game.kingQueenAssignmentId ? <button type="button" className="wq-btn wq-btn-ghost" onClick={onEdit}>
-          <PencilIcon className="h-4 w-4" />
-          Edit
-        </button> : null}
-        <button type="button" className="wq-btn wq-btn-primary" disabled={pausedKingQueenGame || !!game.repair} title={game.repair ? "Start unavailable until four players are assigned." : pausedKingQueenGame ? "King & Queen is coming soon." : undefined} onClick={onStart}>
-          <PlayCircleIcon className="h-4 w-4" />
-          {game.repair ? "Incomplete" : linkedAssignment?.status === "failed" ? "Retry assignment" : "Start"}
-        </button>
-        <button
-          type="button"
-          className="wq-btn wq-btn-ghost ml-auto text-wq-ink-mute"
-          aria-label={`Remove game ${position + 1}`}
-          title="Remove game"
-          disabled={pausedKingQueenGame}
-          onClick={onRemove}
-        >
-          <XIcon className="h-4 w-4" />
-          Remove
-        </button>
-      </div>
-    </article>
+      </td></tr>
+    </tbody>
   );
 }
 
@@ -269,27 +225,11 @@ export default function GameQueue() {
   return (
     <section
       aria-labelledby="game-queue-title"
-      className={`wq-card p-5${shared ? " wq-shared" : ""}`}
+      className={`queue-section${shared ? " wq-shared" : ""}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 id="game-queue-title" className="wq-title">
-              Game Queue
-            </h2>
-            {shared ? (
-              <span className="wq-badge wq-badge-live">
-                <span className="wq-live-dot" aria-hidden="true" />
-                Live
-              </span>
-            ) : null}
-          </div>
-          <p className="mt-0.5 text-sm text-wq-ink-soft">
-            {count === 0
-              ? "No games queued"
-              : `${count} ${count === 1 ? "game" : "games"} queued`}
-          </p>
-        </div>
+      <h2 id="game-queue-title" className="wq-title board-heading">Game queue</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm text-wq-ink-soft">{count} {count === 1 ? "game" : "games"} queued {shared && <span className="wq-badge wq-badge-live">Live</span>}</span>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <QueueAutoFix />
           {shared ? (
@@ -354,9 +294,11 @@ export default function GameQueue() {
           </p>
         </div>
       ) : (
-        <div className="mt-4 space-y-3">
+        <div className="board-panel">
+          <table className="queue-board" aria-labelledby="game-queue-title">
+            <thead><tr><th scope="col">#</th><th scope="col">Team A</th><th scope="col">vs</th><th scope="col">Team B</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
           {queuedGames.map((game, index) => (
-            <QueuedGameCard
+            <QueuedGameRow
               key={game.id}
               game={game}
               position={index}
@@ -369,6 +311,7 @@ export default function GameQueue() {
               onMove={(direction) => moveQueuedGame(game.id, direction)}
             />
           ))}
+          </table>
         </div>
       )}
 

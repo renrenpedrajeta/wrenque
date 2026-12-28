@@ -1,5 +1,6 @@
 "use client";
 
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
@@ -8,7 +9,6 @@ import {
   ArrowLeftIcon,
   DownloadIcon,
   TrophyIcon,
-  WrenMarkIcon,
 } from "@/app/wrenque/components/icons";
 import ThemePicker from "@/app/wrenque/components/theme-picker";
 import ThemedLeaderboard from "@/app/wrenque/components/themed-leaderboard";
@@ -151,10 +151,7 @@ export default function LeaderboardView({
 
       <div className="flex flex-col items-center pb-6 pt-10 text-center">
         <div className="flex items-center gap-2 text-wq-ink">
-          <WrenMarkIcon className="h-4 w-4" />
-          <span className="text-sm font-bold tracking-[0.22em] text-wq-ink">
-            WRENQUE
-          </span>
+          <WrenQueLogo className="h-auto w-36" />
         </div>
 
         {targetSession ? (

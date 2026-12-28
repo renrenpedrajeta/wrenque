@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import { redirect } from "next/navigation";
 import { getActivePlayer } from "@/app/player/player-access";
 import { getPlayerProfile } from "@/app/player/profile-data";
@@ -18,7 +19,7 @@ export default async function PlayerProfileSetupPage() {
   return (
     <main className="wq-auth wq-player-profile-page">
       <section className="wq-auth-card wq-player-profile-card" aria-labelledby="player-profile-setup-heading">
-        <p className="wq-admin-eyebrow">WRENQUE · PLAYER</p>
+        <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /> · PLAYER</p>
         <h1 id="player-profile-setup-heading">{complete ? "Edit your profile" : "Complete your profile"}</h1>
         <PlayerProfileSetupForm profile={{
           displayName: profile?.display_name ?? null,

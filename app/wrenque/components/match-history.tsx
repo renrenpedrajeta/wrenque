@@ -269,138 +269,128 @@ export default function MatchHistory() {
     }));
   }, [session, getCourts]);
 
-  if (!session) return null;
-
   return (
-    <section
-      id="match-history"
-      aria-labelledby="match-history-title"
-      className="wq-card p-5"
-    >
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <div>
-          <p className="wq-eyebrow">Recorded results</p>
-          <h2 id="match-history-title" className="wq-title mt-1">
-            Match history
-          </h2>
-          <p className="mt-0.5 text-sm text-wq-ink-soft">
-            Review recorded matches, correct a result, or void a game — the
-            record is kept either way.
+    <section id="match-history" aria-labelledby="match-history-title">
+      <h1 id="match-history-title" className="board-heading">Match history</h1>
+      <div className="board-panel">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-wq-purple-soft px-4 py-3">
+          <p className="text-sm text-wq-ink-soft">
+              Review recorded matches, correct a result, or void a game — the
+              record is kept either way.
           </p>
+          {rows.length > 0 ? (
+            <span className="text-sm text-wq-ink-mute">
+              {rows.length} {rows.length === 1 ? "match" : "matches"}
+            </span>
+          ) : null}
         </div>
-        {rows.length > 0 ? (
-          <span className="text-sm text-wq-ink-mute">
-            {rows.length} {rows.length === 1 ? "match" : "matches"}
-          </span>
-        ) : null}
-      </div>
 
-      {rows.length === 0 ? (
-        <div className="mt-2 flex flex-col items-center justify-center gap-1.5 border-t border-wq-border py-10 text-center">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#eceef5] text-wq-ink-mute">
-            <ListIcon className="h-5 w-5" />
-          </span>
-          <h3 className="mt-1 text-base font-bold text-wq-ink">
-            No matches recorded yet
-          </h3>
-          <p className="max-w-[22rem] text-sm leading-relaxed text-wq-ink-soft">
-            Finish a game to record its result. Completed and voided matches
-            appear here.
-          </p>
-        </div>
-      ) : (
-        <div className="relative mt-4 overflow-x-auto">
-          <table className="w-full min-w-[40rem] border-collapse">
-            <thead>
-              <tr>
-                <th scope="col" className="wq-th w-28">
-                  Match
-                </th>
-                <th scope="col" className="wq-th">
-                  Team A
-                </th>
-                <th scope="col" className="wq-th">
-                  Team B
-                </th>
-                <th scope="col" className="wq-th">
-                  Result
-                </th>
-                <th scope="col" className="wq-th text-right">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const voided = row.outcome === "voided";
-                return (
-                  <tr
-                    key={row.match.id}
-                    className={`wq-row ${voided ? "opacity-70" : ""}`}
-                  >
-                    <td className="wq-td">
-                      <div className="font-semibold text-wq-ink">
-                        {row.label}
-                      </div>
-                      <div className="text-xs text-wq-ink-mute">
-                        {row.courtName}
-                      </div>
-                    </td>
-                    <td
-                      className={`wq-td font-medium ${
-                        voided ? "text-wq-ink-mute" : "text-wq-ink"
-                      }`}
+        {rows.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-1.5 border-t border-wq-border py-10 text-center">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#eceef5] text-wq-ink-mute">
+              <ListIcon className="h-5 w-5" />
+            </span>
+            <h2 className="mt-1 text-base font-bold text-wq-ink">
+              {session ? "No matches recorded yet" : "No active session"}
+            </h2>
+            <p className="max-w-[22rem] text-sm leading-relaxed text-wq-ink-soft">
+              {session ? "Finish a game to record its result. Completed and voided matches appear here." : "Start a session on the dashboard to record match results."}
+            </p>
+          </div>
+        ) : (
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[40rem] border-collapse">
+              <thead>
+                <tr>
+                  <th scope="col" className="wq-th w-28">
+                    Match
+                  </th>
+                  <th scope="col" className="wq-th">
+                    Team A
+                  </th>
+                  <th scope="col" className="wq-th">
+                    Team B
+                  </th>
+                  <th scope="col" className="wq-th">
+                    Result
+                  </th>
+                  <th scope="col" className="wq-th text-right">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const voided = row.outcome === "voided";
+                  return (
+                    <tr
+                      key={row.match.id}
+                      className={`wq-row ${voided ? "opacity-70" : ""}`}
                     >
-                      {playerNames(state, getPlayer, row.match.teamA)}
-                    </td>
-                    <td
-                      className={`wq-td font-medium ${
-                        voided ? "text-wq-ink-mute" : "text-wq-ink"
-                      }`}
-                    >
-                      {playerNames(state, getPlayer, row.match.teamB)}
-                    </td>
-                    <td className="wq-td">
-                      <ResultBadge outcome={row.outcome} />
-                      {!voided && row.match.finalScore && <span className="ml-2 font-semibold tabular-nums">{row.match.finalScore.join("–")}</span>}
-                    </td>
-                    <td className="wq-td">
-                      {voided ? (
-                        <span className="block text-right text-xs text-wq-ink-mute">
-                          Preserved
-                        </span>
-                      ) : (
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            className="wq-btn wq-btn-ghost"
-                            onClick={() =>
-                              setModal({ kind: "edit", match: row.match })
-                            }
-                          >
-                            <PencilIcon className="h-4 w-4" />
-                            Edit result
-                          </button>
-                          <button
-                            type="button"
-                            className="wq-btn wq-btn-ghost text-wq-ink-mute"
-                            onClick={() =>
-                              setModal({ kind: "void", match: row.match })
-                            }
-                          >
-                            <XIcon className="h-4 w-4" />
-                            Void
-                          </button>
+                      <td className="wq-td">
+                        <div className="font-semibold text-wq-ink">
+                          {row.label}
                         </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                        <div className="text-xs text-wq-ink-mute">
+                          {row.courtName}
+                        </div>
+                      </td>
+                      <td
+                        className={`wq-td font-medium ${
+                          voided ? "text-wq-ink-mute" : "text-wq-ink"
+                        }`}
+                      >
+                        {playerNames(state, getPlayer, row.match.teamA)}
+                      </td>
+                      <td
+                        className={`wq-td font-medium ${
+                          voided ? "text-wq-ink-mute" : "text-wq-ink"
+                        }`}
+                      >
+                        {playerNames(state, getPlayer, row.match.teamB)}
+                      </td>
+                      <td className="wq-td">
+                        <ResultBadge outcome={row.outcome} />
+                        {!voided && row.match.finalScore && <span className="ml-2 font-semibold tabular-nums">{row.match.finalScore.join("–")}</span>}
+                      </td>
+                      <td className="wq-td">
+                        {voided ? (
+                          <span className="block text-right text-xs text-wq-ink-mute">
+                            Preserved
+                          </span>
+                        ) : (
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              className="wq-btn wq-btn-ghost"
+                              onClick={() =>
+                                setModal({ kind: "edit", match: row.match })
+                              }
+                            >
+                              <PencilIcon className="h-4 w-4" />
+                              Edit result
+                            </button>
+                            <button
+                              type="button"
+                              className="wq-btn wq-btn-ghost text-wq-ink-mute"
+                              onClick={() =>
+                                setModal({ kind: "void", match: row.match })
+                              }
+                            >
+                              <XIcon className="h-4 w-4" />
+                              Void
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {modal ? (
         modal.kind === "edit" ? (

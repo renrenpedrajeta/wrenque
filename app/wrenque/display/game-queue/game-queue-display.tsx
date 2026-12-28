@@ -1,5 +1,6 @@
 "use client";
 
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SettingSwitch from "@/app/wrenque/components/setting-switch";
 import Image from "next/image";
@@ -114,7 +115,7 @@ export default function GameQueueDisplay({ preview }: { preview: boolean }) {
       <div className="display-stage" data-screen={screen}>
         <div className="display-content">
           <header className="display-head">
-            <strong>Wrenque</strong>
+            <WrenQueLogo className="display-logo" />
             <h1>{titles[screen]}</h1>
             {screen === "matches" && pages > 1 && (
               <span className="court-page-number" aria-label={`Court slide ${visiblePage + 1} of ${pages}`}>

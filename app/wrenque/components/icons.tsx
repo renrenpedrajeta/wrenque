@@ -1,3 +1,5 @@
+import Image from "next/image";
+
 type IconProps = {
   className?: string;
 };
@@ -20,11 +22,7 @@ function base(props: IconProps, children: React.ReactNode) {
 }
 
 export function WrenMarkIcon({ className }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M3 5h3.2L12 14.4 17.8 5H21l-7 16h-4L3 5z" />
-    </svg>
-  );
+  return <Image src="/brand/wrenque-icon.png" alt="" width={32} height={32} className={className} />;
 }
 
 export function CheckCircleIcon({ className }: IconProps) {

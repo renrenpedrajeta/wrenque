@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -38,7 +39,7 @@ export default function Home() {
     <div className={styles.page}>
       <a className={styles.skip} href="#main">Skip to content</a>
       <header className={styles.header}>
-        <Link href="/" className={styles.wordmark} aria-label="Wrenque home">Wrenque</Link>
+        <Link href="/" className={styles.wordmark} aria-label="WrenQue home"><WrenQueLogo /></Link>
         <nav aria-label="Sign in">
           <Link href="/login">Court owner sign in</Link>
           <Link href="/player/login" className={styles.playerLogin}>Player login</Link>
@@ -94,8 +95,7 @@ export default function Home() {
       </main>
       <footer className={styles.footer}>
         <div className={styles.credit}>
-          <Image src="/landing/court-mark.webp" width={65} height={84} alt="" />
-          <div><span className={styles.wordmark}>Wrenque</span><p>Powered by <strong>WrenLabs</strong></p></div>
+          <div><WrenQueLogo className={styles.wordmark} /><p>Powered by <strong>WrenLabs</strong></p></div>
         </div>
         <nav aria-label="Footer">
           {footerLinks.map(([label, href]) => <a key={label} href={href}>{label}<span aria-hidden="true">{label === "Facebook" ? "↗" : "→"}</span></a>)}

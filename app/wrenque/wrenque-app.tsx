@@ -9,7 +9,6 @@ import EndSessionModal from "@/app/wrenque/components/end-session-modal";
 import GameQueue from "@/app/wrenque/components/game-queue";
 import KingQueenQueue from "@/app/wrenque/components/king-queen-queue";
 import LiveCourts from "@/app/wrenque/components/live-courts";
-import MatchHistory from "@/app/wrenque/components/match-history";
 import Rankings from "@/app/wrenque/components/rankings";
 import SessionStatus from "@/app/wrenque/components/session-status";
 import StartSessionModal from "@/app/wrenque/components/start-session-modal";
@@ -83,7 +82,7 @@ export default function WrenQueApp({ ended }: { ended?: string } = {}) {
   const tournamentRegistration = !!session?.tournament;
 
   return (
-    <AppShell>
+    <AppShell className="wq-dashboard">
       {ended && session?.tournamentArchives?.at(-1)?.termination.tournamentId === ended && !session.tournament &&
         <p role="status" className="rounded-lg border border-wq-border bg-white p-3 text-wq-ink">Tournament ended successfully. Completed results have been preserved.</p>}
       <DashboardHeader
@@ -113,7 +112,6 @@ export default function WrenQueApp({ ended }: { ended?: string } = {}) {
           <WaitingQueue onAddPlayer={() => setAddOpen(true)} />
           {KING_QUEEN_AVAILABLE && session.kingQueenEnabled !== false ? <KingQueenQueue /> : null}
           <Rankings />
-          <MatchHistory />
         </>
         )
       ) : (

@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { BackendAuthorizationError } from "@/app/wrenque/server/supabase";
@@ -20,7 +21,7 @@ export default async function PlayerLoginPage({ searchParams }: { searchParams: 
     return (
       <main className="wq-auth">
         <section className="wq-auth-card" aria-labelledby="player-login-title">
-          <p className="wq-admin-eyebrow">WRENQUE · PLAYER</p>
+          <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /> · PLAYER</p>
           <h1 id="player-login-title">Player Login</h1>
           <p>Player sign-in is unavailable on this server.</p>
           <Link className="wq-player-back" href="/">Back to Wrenque</Link>
@@ -60,7 +61,7 @@ export default async function PlayerLoginPage({ searchParams }: { searchParams: 
   return (
     <main className="wq-auth">
       <section className="wq-auth-card" aria-labelledby="player-login-title">
-        <p className="wq-admin-eyebrow">WRENQUE · PLAYER</p>
+        <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /> · PLAYER</p>
         <h1 id="player-login-title">Player Login</h1>
         <p>Enter your email to continue.</p>
         <PlayerLoginForm initialState={initialState} />

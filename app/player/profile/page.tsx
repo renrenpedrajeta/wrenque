@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -23,7 +24,7 @@ export default async function PlayerProfilePage() {
   return (
     <main className="wq-auth wq-player-profile-page">
       <section className="wq-auth-card wq-player-dashboard-card" aria-labelledby="player-profile-heading">
-        <p className="wq-admin-eyebrow">WRENQUE · PLAYER</p>
+        <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /> · PLAYER</p>
         <h1 id="player-profile-heading">My Profile</h1>
         <AnimatedAvatar photos={profile.photos.map((photo) => photo.signedUrl)} label={`${profile.display_name} avatar`} />
         <div className="wq-player-profile-summary">

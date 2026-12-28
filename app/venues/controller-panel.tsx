@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import { acquireVenueControlAction } from "@/app/venues/actions";
 import { ActionSubmitButton } from "@/app/venues/action-submit-button";
 
@@ -12,7 +13,7 @@ export function ControllerPanel({ venueId, venueName, status, error }: {
     ? "We couldn’t open this venue just yet. Try again, or return to venue selection."
     : error;
   return <main className="wq-auth"><section className="wq-auth-card">
-    <p className="wq-admin-eyebrow">WRENQUE · DEVICE CONTROL</p>
+    <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /> · DEVICE CONTROL</p>
     <h1>{venueName}</h1>
     {errorMessage ? <p role="alert" className="wq-admin-error">{errorMessage}</p> : null}
     {status === "disabled" ? <>

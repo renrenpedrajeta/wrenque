@@ -1,3 +1,4 @@
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/app/login/login-form";
@@ -31,14 +32,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     }
   }
   if (resumeSession) return <main className="wq-auth"><section className="wq-auth-card">
-    <p className="wq-admin-eyebrow">WRENQUE</p><h1>Welcome back</h1>
+    <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /></p><h1>Welcome back</h1>
     <p>Your secure sign-in is still active.</p>
     <ResumeSessionForm next={params.next ?? "/wrenque"} />
   </section></main>;
   return (
     <main className="wq-auth">
       <section className="wq-auth-card" aria-labelledby="login-title">
-        <p className="wq-admin-eyebrow">WRENQUE</p>
+        <p className="wq-admin-eyebrow"><WrenQueLogo className="inline-block h-auto w-32 align-middle" /></p>
         <h1 id="login-title">Welcome back</h1>
         <p>Sign in to manage your venue.</p>
         {params.error && <p role="alert" className="wq-admin-error">{params.error}</p>}

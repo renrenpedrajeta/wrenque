@@ -40,6 +40,7 @@
   font: clamp(22px, 4.5vw, 140px)/1.1 var(--headline);
   text-transform: uppercase;
 }
+.display-logo { width: clamp(80px, 18vw, 440px); height: auto; }
 .display-head h1 {
   font: inherit;
   color: var(--purple);

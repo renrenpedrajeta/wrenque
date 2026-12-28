@@ -1,5 +1,6 @@
 "use client";
 
+import WrenQueLogo from "@/app/wrenque/components/wrenque-logo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -19,13 +20,14 @@ const NAV_ITEMS = [
   { id: "live-session", label: "Live sessions", href: "/wrenque", icon: CourtIcon },
   { id: "players", label: "Players", href: "/wrenque/players", icon: UsersIcon },
   { id: "rankings", label: "Rankings", href: "/wrenque/leaderboard", icon: TrophyIcon },
-  { id: "match-history", label: "Match history", href: "/wrenque#match-history", icon: ListIcon },
+  { id: "match-history", label: "Match history", href: "/wrenque/match-history", icon: ListIcon },
   { id: "settings", label: "Settings", href: "/wrenque/settings", icon: SettingsIcon },
 ];
 
 function isActive(id: string, pathname: string): boolean {
   if (id === "live-session") return pathname === "/wrenque";
   if (id === "players") return pathname === "/wrenque/players";
+  if (id === "match-history") return pathname === "/wrenque/match-history";
   if (id === "rankings") return pathname.startsWith("/wrenque/leaderboard");
   if (id === "settings") return pathname.startsWith("/wrenque/settings");
   return false;
@@ -37,7 +39,7 @@ export default function Sidebar() {
     <aside className="wq-sidebar hidden h-dvh w-56 shrink-0 px-4 py-6 md:flex lg:w-64">
       <div className="flex items-center gap-2.5 px-2">
         <div className="leading-tight">
-          <div className="wq-wordmark">WrenQue</div>
+          <WrenQueLogo className="mb-2 h-auto w-40 max-w-full" />
           <div className="font-wq-mono text-[0.625rem] uppercase tracking-[0.14em] text-wq-ink-soft">
             Open play
           </div>

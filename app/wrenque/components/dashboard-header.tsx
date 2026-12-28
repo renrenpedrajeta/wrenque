@@ -45,7 +45,8 @@ export default function DashboardHeader({
       </div>
 
       <div className="flex w-full min-w-0 flex-col items-start gap-2 sm:w-auto sm:items-end">
-        <nav aria-label="Account navigation" className="flex max-w-full flex-wrap items-center justify-start gap-x-3 gap-y-1 text-xs font-medium text-wq-ink-soft md:hidden">
+        <nav aria-label="Dashboard navigation" className="flex max-w-full flex-wrap items-center justify-start gap-x-3 gap-y-1 text-xs font-medium text-wq-ink-soft md:hidden">
+          <Link className="whitespace-nowrap hover:text-wq-ink" href="/wrenque/match-history">Match history</Link>
           <Link className="whitespace-nowrap hover:text-wq-ink" href="/wrenque/settings">Settings</Link>
           <form action={logoutAction}>
             <button className="wq-btn wq-btn-ghost px-2.5 py-1 text-xs" type="submit">Sign out</button>
