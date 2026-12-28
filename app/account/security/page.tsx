@@ -31,6 +31,6 @@ export default async function AccountSecurityPage() {
         {active && <form action={revokeTrustedDeviceAction}><input type="hidden" name="deviceId" value={device.id}/><button type="submit">Revoke device</button></form>}
       </article>;
     })}</div>
-    <a href="/venues">Back to venues</a><form action={logoutAction}><button type="submit">Sign out</button></form>
+    <a href="/wrenque/settings">Back to Settings</a><form action={logoutAction}><button type="submit">Sign out</button></form>
   </section></main>;
 }

@@ -63,6 +63,7 @@ export type Match = {
   startedAt: string;
   completedAt?: string;
   winner?: "A" | "B";
+  finalScore?: [number,number];
   /* Ranked/unranked status for this match. Defaults to true (ranked). */
   ranked?: boolean;
   kingQueenAssignmentId?: string;
@@ -405,10 +406,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function clampCourts(value: unknown): number {
+function clampCourts(value: unknown, maximum: number): number {
   const numeric = typeof value === "number" ? Math.round(value) : 3;
   if (!Number.isFinite(numeric)) return 3;
-  return Math.min(12, Math.max(1, numeric));
+  return Math.min(maximum, Math.max(1, numeric));
 }
 
 function readJson(key: string): unknown {
@@ -485,6 +486,7 @@ function sanitizeMatch(value: unknown, sessionId: string): Match | null {
       typeof value.completedAt === "string" ? value.completedAt : undefined,
     /* Voided/completed cancelled matches must not carry a winner. */
     winner: status === "live" ? undefined : winner,
+    finalScore: status==="completed" && Array.isArray(value.finalScore) && value.finalScore.length===2 && value.finalScore.every(p=>Number.isSafeInteger(p)&&p>=0) ? [value.finalScore[0],value.finalScore[1]] : undefined,
     ranked: typeof value.ranked === "boolean" ? value.ranked : true,
     kingQueenAssignmentId:
       typeof value.kingQueenAssignmentId === "string"
@@ -810,7 +812,7 @@ function sanitizeSessions(value: unknown, registeredIds: Set<string> = new Set()
           ? raw.name.trim().slice(0, 60)
           : "Open Play",
       format: "Doubles",
-      courtCount: clampCourts(raw.courtCount),
+      courtCount: clampCourts(raw.courtCount, 12),
       pikolScoreIntegrationEnabled: raw.pikolScoreIntegrationEnabled === true,
       voiceMatchAnnouncerEnabled: raw.voiceMatchAnnouncerEnabled === true,
       voiceMatchAnnouncerVoice: normalizeVoiceAnnouncerVoice(raw.voiceMatchAnnouncerVoice),
@@ -2172,7 +2174,7 @@ export function startSession(input: NewSessionInput): Session | null {
     id: createId(),
     name: name.slice(0, 60),
     format: "Doubles",
-    courtCount: clampCourts(input.courtCount),
+    courtCount: clampCourts(input.courtCount, 8),
     pikolScoreIntegrationEnabled: false,
     voiceMatchAnnouncerEnabled: false,
     voiceMatchAnnouncerVoice: "voice1",
@@ -3155,7 +3157,7 @@ export function startQueuedGame(
    insurance against ever duplicating someone). */
 function settleMatch(
   match: Match,
-  patch: Partial<Pick<Match, "status" | "winner">>,
+  patch: Partial<Pick<Match, "status" | "winner" | "finalScore">>,
 ): boolean {
   const state = getMutationSnapshot();
   const active = getActiveSession(state);
@@ -3231,10 +3233,10 @@ function findLiveMatch(matchId: string): Match | undefined {
   );
 }
 
-export function completeGame(matchId: string, winner: "A" | "B"): boolean {
+export function completeGame(matchId: string, winner: "A" | "B", finalScore?: [number,number]): boolean {
   const match = findLiveMatch(matchId);
   if (!match) return false;
-  return settleMatch(match, { status: "completed", winner });
+  return settleMatch(match, { status: "completed", winner, finalScore });
 }
 
 export function cancelGame(matchId: string): boolean {
@@ -3270,7 +3272,7 @@ function findStoredMatch(
 function updateStoredMatch(
   state: AppState,
   found: { session: Session; match: Match },
-  patch: Partial<Pick<Match, "status" | "winner">>,
+  patch: Partial<Pick<Match, "status" | "winner" | "finalScore">>,
 ): Match {
   const next: AppState = {
     ...state,
@@ -3323,6 +3325,7 @@ export function editMatchResult(
     return { ok: true, match };
   }
   const updated = updateStoredMatch(state, found, {
+    finalScore: undefined,
     status: "completed",
     winner,
   });
@@ -3352,6 +3355,7 @@ export function voidMatch(matchId: string): MatchEditResult {
     return { ok: false, error: "That match is already voided." };
   }
   const updated = updateStoredMatch(state, found, {
+    finalScore: undefined,
     status: "voided",
     winner: undefined,
   });

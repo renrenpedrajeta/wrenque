@@ -5,10 +5,8 @@ import { usePathname } from "next/navigation";
 
 import {
   CourtIcon,
-  DownloadIcon,
   FlagIcon,
   ListIcon,
-  LockIcon,
   PowerIcon,
   SettingsIcon,
   TrophyIcon,
@@ -22,8 +20,6 @@ const NAV_ITEMS = [
   { id: "players", label: "Players", href: "/wrenque/players", icon: UsersIcon },
   { id: "rankings", label: "Rankings", href: "/wrenque/leaderboard", icon: TrophyIcon },
   { id: "match-history", label: "Match history", href: "/wrenque#match-history", icon: ListIcon },
-  { id: "backup-migration", label: "Backup & migration", href: "/venue-data-migration", icon: DownloadIcon },
-  { id: "account-security", label: "Account security", href: "/account/security", icon: LockIcon },
   { id: "settings", label: "Settings", href: "/wrenque/settings", icon: SettingsIcon },
 ];
 

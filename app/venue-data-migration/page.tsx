@@ -22,7 +22,7 @@ export default async function VenueDataMigrationPage() {
   const serverSnapshot = data?.snapshot as { players?: unknown[]; sessions?: unknown[] } | undefined;
   const existingServerData = Boolean(data || sessionsResult.count || legacyStateResult.count || legacyOpsResult.count);
   return <main className="wq-admin">
-    <header className="wq-admin-header"><div><p className="wq-admin-eyebrow">VENUE DATA</p><h1>Backup and migration</h1><p>Export and review existing browser data before importing it to the selected venue.</p></div><a href="/wrenque">Back to WrenQue</a></header>
+    <header className="wq-admin-header"><div><p className="wq-admin-eyebrow">VENUE DATA</p><h1>Backup and migration</h1><p>Export and review existing browser data before importing it to the selected venue.</p></div><a href="/wrenque/settings">Back to Settings</a></header>
     <section className="wq-admin-card">
       <p>Server state: {data ? `version ${data.state_version}` : "empty"}. Legacy metadata: {sessionsResult.count ?? 0} sessions, {legacyStateResult.count ?? 0} saved session states, {legacyOpsResult.count ?? 0} operations. Existing records are never silently replaced; concurrent server changes cancel the import.</p>
       <MigrationPanel venueId={venueId} existingServerData={existingServerData} existingPlayerCount={serverSnapshot?.players?.length ?? 0} existingSessionCount={serverSnapshot?.sessions?.length ?? sessionsResult.count ?? 0}/>

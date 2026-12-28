@@ -1,5 +1,8 @@
 "use client";
 
+import PikolQrModal, {CourtConnections,useCourtConnections} from "./pikol-qr-modal";
+import {PikolLiveScore,ScoreStatus,Handoff} from "./pikol-live-score";
+import {gameKey} from "../lib/pikol-tournament";
 import ScoringRules from "./scoring-rules";
 import { cancelReasons, defaultRules, validFinal, progress } from "../lib/tournament-play";
 import { useState, useEffect, useSyncExternalStore } from "react";
@@ -14,9 +17,24 @@ export default function RoundRobinDashboard({ session, schedule, teams, players 
   const [selected, select] = useState<number | null>(null);
   const roster = new Map(teams.map(t => [t.id,t]));
   const names = new Map(players.map(p => [p.id,p.name]));
+  const enabled=!!session.pikolScoreIntegrationEnabled;
+  const pairing=useCourtConnections(enabled?session:null);
+  const [qr,setQr]=useState("");
   const courts = getCourts(session);
   const play = session.tournament?.lifecycle === "round-robin" ? session.tournament.play : undefined;
   const records = play?.records ?? {};
+  const standings=teams.map(team=>{
+    let won=0,lost=0,diff=0;
+    for(const [key,v] of Object.entries(records)){
+      if(v.status!=="completed")continue;
+      const [,r,g]=key.split("/");
+      const side=schedule.rounds[Number(r)-1]!.games[Number(g)-1]!.indexOf(team.id);
+      if(side<0)continue;
+      if(v.winner===team.id)won++;else lost++;
+      diff+=side===0?v.a-v.b:v.b-v.a;
+    }
+    return {team,won,lost,diff};
+  }).sort((a,b)=>b.won-a.won||b.diff-a.diff||a.team.teamNumber-b.team.teamNumber);
   const stats = progress(schedule,play);
   const {total,completed,live,scheduled} = stats;
   const current = stats.round;
@@ -45,6 +63,9 @@ export default function RoundRobinDashboard({ session, schedule, teams, players 
   const elapsed=(start:number)=>{const sec=Math.max(0,Math.floor((now-start)/1000));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")};
   function submit() {
     if(!dialog)return;
+    if(enabled && (dialog.kind==="finish" || dialog.kind==="cancel") && (!pairing.ready || pairing.rows.some(row=>row.court==="court-"+dialog.court))){
+      setDialog(null);return;
+    }
     const msg=applyTournamentAction(schedule.id,dialog.kind==="start"?{...dialog,kind:"start"}:
       dialog.kind==="cancel"?{...dialog,kind:"cancel",reason,explanation}:
       dialog.kind==="correct"?{...dialog,kind:"correct",revision:dialog.revision!,reason,a:score(0),b:score(1)}:
@@ -74,15 +95,29 @@ export default function RoundRobinDashboard({ session, schedule, teams, players 
   }
 
   return <>
+    {enabled&&pairing.error&&<p role="alert">{pairing.error}</p>}
+    {enabled&&qr&&<CourtConnections.Provider value={pairing.rows}><PikolQrModal key={qr+(pairing.rows.find(row=>row.court===qr)?.ref||"")} session={session} court={qr} update={pairing.update} onClose={()=>setQr("")}/></CourtConnections.Provider>}
     <section className="wq-card p-5"><div className="flex justify-between"><h2 className="wq-title">Live Courts</h2><span>{available.length} courts available</span></div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">{courts.map(c=>{const entry=activeOn(c.number);return <div key={c.id} className="rounded-xl border border-wq-border p-3"><strong>{c.name}</strong>{entry ? (()=>{const [id,v]=entry;const [,r,g]=id.split("/");const sides=schedule.rounds[Number(r)-1]!.games[Number(g)-1]!;return <div className="space-y-2 py-2"><b className="wq-badge wq-badge-live">Live</b><button aria-label={"Options for Court "+c.number} aria-expanded={menu===id} className="wq-btn wq-btn-ghost float-right" onClick={()=>setMenu(menu===id?null:id)}>⋮</button>
-        {menu===id && <button className="wq-btn wq-btn-ghost" disabled={busy} onClick={()=>{setMenu(null);setReason(cancelReasons[0]);setExplanation("");setError("");setDialog({kind:"cancel",r:Number(r),g:Number(g),court:c.number,started:v.started})}}>Cancel Match</button>}
-        <p>Round {r} · Game {g}</p><p className="rounded-lg bg-green-50 p-2">Team A · {teamNames(sides[0])}</p><p className="rounded-lg bg-amber-50 p-2">Team B · {teamNames(sides[1])}</p><p>Duration {elapsed(v.started)}</p><button className="wq-btn wq-btn-primary" disabled={busy} onClick={()=>{setError("");setScores(["",""]);setDialog({kind:"finish",r:Number(r),g:Number(g),court:c.number,started:v.started})}}>Finish Game</button></div>})() : <div className="mt-3 flex flex-col items-center gap-1 text-sm text-green-700"><CheckCircleIcon className="h-5 w-5" />Available</div>}</div>})}</div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">{courts.map(c=>{const entry=activeOn(c.number);
+      const access=enabled?pairing.rows.find(row=>row.court===c.id):undefined;
+      const owner=access?.status==="approved"?access:null;
+      const held=enabled&&!owner?pairing.suspended?.find(item=>item.court===c.id)?.match:undefined;
+      return <div key={c.id} className="rounded-xl border border-wq-border p-3"><div className="flex items-center justify-between gap-2"><strong>{c.name}</strong>{enabled&&<button className="wq-btn wq-btn-soft text-xs" onClick={()=>setQr(c.id)}>{access?(owner?"✓ ":"Review · ")+access.name:"Connect QR"}</button>}</div>{entry ? (()=>{const [id,v]=entry;const [,r,g]=id.split("/");const key=gameKey(id,v.started);const paused=held?.id===key?held:null;const sides=schedule.rounds[Number(r)-1]!.games[Number(g)-1]!;return <div className="space-y-2 py-2"><b className="wq-badge wq-badge-live">{owner||paused?<ScoreStatus score={owner?.match||paused||undefined}/>:"Live"}</b>{!access && paused?.status!=="result_pending" && <button aria-label={"Options for Court "+c.number} aria-expanded={menu===id} className="wq-btn wq-btn-ghost float-right" onClick={()=>setMenu(menu===id?null:id)}>⋮</button>}
+        {!access && menu===id && <button className="wq-btn wq-btn-ghost" disabled={busy} onClick={()=>{setMenu(null);setReason(cancelReasons[0]);setExplanation("");setError("");setDialog({kind:"cancel",r:Number(r),g:Number(g),court:c.number,started:v.started})}}>Cancel Match</button>}
+        <p>Round {r} · Game {g}</p><p className="rounded-lg bg-green-50 p-2">Team A · {teamNames(sides[0])}</p><p className="rounded-lg bg-amber-50 p-2">Team B · {teamNames(sides[1])}</p>{enabled&&(!pairing.ready||access?.status==="pending")?<p>Checking umpire access…</p>:owner?<PikolLiveScore key={key} access={owner} session={session} matchId={key}/>:<>
+        {paused&&<Handoff score={paused} session={session} court={c.id} onConnect={()=>setQr(c.id)}/>}
+        {(!paused||paused.manual||paused.status==="assigned"||paused.winner!==null&&paused.status!=="result_pending")&&<>
+        {!paused&&<p>Duration {elapsed(v.started)}</p>}<button className="wq-btn wq-btn-primary" disabled={busy} onClick={()=>{setError("");setScores(["",""]);setDialog({kind:"finish",r:Number(r),g:Number(g),court:c.number,started:v.started})}}>Finish Game</button></>}</>}</div>})() : <div className="mt-3 flex flex-col items-center gap-1 text-sm text-green-700"><CheckCircleIcon className="h-5 w-5" />Available</div>}</div>})}</div>
     </section>
     <section className="wq-card p-5"><div className="flex justify-between"><h2 className="wq-title">Tournament Status</h2><span className="wq-badge wq-badge-soft">{current<0?"Round Robin Completed":"Round Robin Active"}</span></div>
       <dl className="my-4 grid grid-cols-3 gap-3">{[["Completed",completed],["Live",live],["Scheduled",scheduled]].map(([k,v])=><div key={k}><dt className="text-sm text-wq-ink-soft">{k}</dt><dd className="font-semibold">{v}</dd></div>)}</dl>
       <div className="flex justify-between border-t border-wq-border pt-3 text-sm"><span>Round Robin progress</span><span>{completed} / {total} · {Math.round(100*completed/total)}%</span></div><div role="progressbar" aria-label="Round Robin progress" aria-valuenow={Math.round(100*completed/total)} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-2 overflow-hidden rounded-full bg-wq-purple-soft"><div className="h-full bg-wq-purple" style={{width:100*completed/total+"%"}} /></div>
     </section>
+    {completed>0&&<section className="wq-card p-5"><h2 className="wq-title">Round Robin standings</h2>
+      <p className="text-sm text-wq-ink-soft">Confirmed games · Wins, then point difference</p>
+      <table className="mt-3 w-full text-left text-sm"><thead><tr><th>Team</th><th>Wins</th><th>Losses</th><th>+/−</th></tr></thead>
+      <tbody>{standings.map(({team,won,lost,diff})=><tr key={team.id} className="border-t border-wq-border"><td className="py-2">{team.name||"Team "+team.teamNumber}</td><td>{won}</td><td>{lost}</td><td>{diff>0?"+":""}{diff}</td></tr>)}</tbody></table>
+    </section>}
     <section className="wq-card p-5"><div className="flex justify-between"><h2 className="wq-title">Game Queue</h2><button className="wq-btn wq-btn-ghost" onClick={()=>select(0)}>View Schedule</button></div>{!play && <button className="wq-btn wq-btn-soft" onClick={()=>{setError("");setConfigure(true)}}>Configure scoring rules</button>}{current>=0 ? matchCards(current,true) : <p>All Round Robin results are confirmed.</p>}</section>
     {configure && !play && <Modal title="Tournament scoring rules" onClose={()=>setConfigure(false)}><ScoringRules value={rules} onChange={setRules}/><p role="status">{error || (busy && sync.message)}</p><div className="mt-4 flex justify-end gap-2"><button className="wq-btn wq-btn-ghost" onClick={()=>setConfigure(false)}>Cancel</button><button className="wq-btn wq-btn-primary" disabled={busy} onClick={()=>setError(applyTournamentAction(schedule.id,{kind:"configure",rules})??"")}>Confirm Rules</button></div></Modal>}
     {dialog && showDialog && pair && <Modal title={dialog.kind==="start"?"Start Tournament Match":dialog.kind==="cancel"?"Cancel Tournament Match?":dialog.kind==="correct"?"Edit Tournament Result":"Finish Tournament Match"} onClose={()=>setDialog(null)} widthClassName="max-w-xl">

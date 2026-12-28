@@ -1,4 +1,5 @@
 "use client";
+import { manageCourt, ownerKey } from "../lib/local-pairing-client";
 
 import { useRouter } from "next/navigation";
 import { progress } from "@/app/wrenque/lib/tournament-play";
@@ -101,7 +102,7 @@ export default function SettingsScreen() {
               Settings
             </h1>
             <p className="mt-1 text-sm text-wq-ink-soft">
-              Configure options for the current open-play session.
+              Manage open-play preferences and venue data.
             </p>
           </div>
           <Link href="/wrenque" className="wq-btn wq-btn-ghost">
@@ -171,13 +172,12 @@ export default function SettingsScreen() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 id="pikol-settings-title" className="text-base font-bold text-wq-ink">
-                    Pikol Score Integration
+                    KitchenScore Integration
                   </h2>
-                  <span className="wq-badge wq-badge-soft">UI preview</span>
+                  <span className="wq-badge wq-badge-soft">Local pairing</span>
                 </div>
                 <p className="mt-1 max-w-2xl text-sm leading-relaxed text-wq-ink-soft">
-                  Show or hide the Connect QR button on each court for this session.
-                  QR scanning and umpire connections are not active yet.
+                  Invite an umpire by QR or code for Open Play or Round Robin matches. Turning this off disconnects all umpires.
                 </p>
               </div>
             </div>
@@ -189,12 +189,18 @@ export default function SettingsScreen() {
               <input
                 type="checkbox"
                 role="switch"
-                aria-label="Pikol Score Integration"
+                aria-label="KitchenScore Integration"
                 checked={enabled}
-                disabled={!session}
-                onChange={(event) =>
-                  setPikolScoreIntegrationEnabled(event.target.checked)
-                }
+                disabled={!session || (!enabled && (process.env.NODE_ENV !== "development" || getOperationalSyncStatus().mode !== "local"))}
+                onChange={async (event) => {
+                  const checked = event.target.checked;
+                  if (!session) return;
+                  if (checked || localStorage.getItem(ownerKey(session.id))) {
+                    try { await manageCourt(session, checked ? "enable" : "disable"); }
+                    catch { window.alert(checked ? "Local pairing is unavailable. Check the Wrenque development configuration." : "Could not disconnect umpires. Please retry."); return; }
+                  }
+                  if (getActiveSession(getSnapshot())?.id === session.id) setPikolScoreIntegrationEnabled(checked);
+                }}
                 className="h-5 w-9 cursor-pointer accent-[#6c4cf1] disabled:cursor-not-allowed"
               />
             </label>
@@ -274,6 +280,20 @@ export default function SettingsScreen() {
               Start a session to configure this option. It is Off by default for every new session.
             </p>
           )}
+        </section>
+        <section aria-labelledby="account-security-title" className="wq-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+          <div>
+            <h2 id="account-security-title" className="text-base font-bold text-wq-ink">Account security</h2>
+            <p className="mt-1 text-sm text-wq-ink-soft">Review remembered devices and remove devices you no longer trust.</p>
+          </div>
+          <Link href="/account/security" className="wq-btn wq-btn-ghost">Manage remembered devices</Link>
+        </section>
+        <section aria-labelledby="backup-migration-title" className="wq-card flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+          <div>
+            <h2 id="backup-migration-title" className="text-base font-bold text-wq-ink">Backup &amp; migration</h2>
+            <p className="mt-1 text-sm text-wq-ink-soft">Export browser data and review it for import into your venue. Requires venue admin access.</p>
+          </div>
+          <Link href="/venue-data-migration" className="wq-btn wq-btn-ghost">Open backup &amp; migration</Link>
         </section>
       </main>
       {activationDialog ? (

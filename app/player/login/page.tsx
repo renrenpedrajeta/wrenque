@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
+import { BackendAuthorizationError } from "@/app/wrenque/server/supabase";
 import { cookies } from "next/headers";
 import { PlayerLoginForm } from "@/app/player/player-login-form";
 import { getActivePlayer } from "@/app/player/player-access";
@@ -10,7 +12,22 @@ import { isPlayerProfileComplete } from "@/app/player/profile-validation";
 
 export default async function PlayerLoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const params = await searchParams;
-  const player = await getActivePlayer();
+  let player;
+  try {
+    player = await getActivePlayer();
+  } catch (error) {
+    if (!(error instanceof BackendAuthorizationError) || error.status !== 503) throw error;
+    return (
+      <main className="wq-auth">
+        <section className="wq-auth-card" aria-labelledby="player-login-title">
+          <p className="wq-admin-eyebrow">WRENQUE · PLAYER</p>
+          <h1 id="player-login-title">Player Login</h1>
+          <p>Player sign-in is unavailable on this server.</p>
+          <Link className="wq-player-back" href="/">Back to Wrenque</Link>
+        </section>
+      </main>
+    );
+  }
   if (player) {
     let destination = "/player/profile/setup";
     try {

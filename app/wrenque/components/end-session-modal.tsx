@@ -1,4 +1,6 @@
 "use client";
+import { getSnapshot } from "../lib/store";
+import { manageCourt, ownerKey } from "../lib/local-pairing-client";
 
 import { useState } from "react";
 
@@ -12,12 +14,17 @@ export default function EndSessionModal({
 }: {
   onClose: () => void;
 }) {
-  const { state, getActiveSession, endActiveSession } = useWrenQue();
+  const { state, getActiveSession, getLiveMatches, endActiveSession } = useWrenQue();
   const [error, setError] = useState<string | null>(null);
   const session = getActiveSession(state);
   if (!session) return null;
 
-  function handleEnd() {
+  async function handleEnd() {
+    if (session && !session.tournament && !getLiveMatches(session).length && !session.queuedGames.length && localStorage.getItem(ownerKey(session.id))) {
+      try { await manageCourt(session, "close"); }
+      catch { setError("Could not disconnect umpires. Please retry."); return; }
+    }
+    if (getActiveSession(getSnapshot())?.id !== session?.id) return;
     const result = endActiveSession();
     if (result.ok) {
       onClose();

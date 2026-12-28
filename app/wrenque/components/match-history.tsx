@@ -29,6 +29,7 @@ function playerNames(
 }
 
 function recordedWinnerLabel(match: Match): string {
+  if(match.finalScore && match.winner)return "Team "+match.winner+" · "+match.finalScore.join("–");
   if (match.winner === "A") return "Team A";
   if (match.winner === "B") return "Team B";
   return "Not recorded";
@@ -361,6 +362,7 @@ export default function MatchHistory() {
                     </td>
                     <td className="wq-td">
                       <ResultBadge outcome={row.outcome} />
+                      {!voided && row.match.finalScore && <span className="ml-2 font-semibold tabular-nums">{row.match.finalScore.join("–")}</span>}
                     </td>
                     <td className="wq-td">
                       {voided ? (

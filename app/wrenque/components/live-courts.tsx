@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 
+import type { Score } from "../lib/local-pairing-client";
+import { Handoff, PikolLiveScore, ScoreStatus } from "./pikol-live-score";
 import { CourtIcon } from "@/app/wrenque/components/icons";
 import { MatchTimer } from "@/app/wrenque/components/match-timer";
 import StartGameModal from "@/app/wrenque/components/start-game-modal";
-import PikolQrModal from "@/app/wrenque/components/pikol-qr-modal";
+import PikolQrModal, { CourtConnections, useCourtConnections } from "@/app/wrenque/components/pikol-qr-modal";
 import { useWrenQue } from "@/app/wrenque/hooks/use-wrenque";
 import { KING_QUEEN_AVAILABLE } from "@/app/wrenque/lib/feature-availability";
 import { cancelVoiceAnnouncement, formatMatchAnnouncement, shouldShowAnnounceButton, speakMatchAnnouncement } from "@/app/wrenque/lib/voice-announcer";
@@ -22,6 +24,7 @@ function CourtTopRow({
   integrationEnabled: boolean;
   onConnect: (courtId: string) => void;
 }) {
+  const access = useContext(CourtConnections).find(row => row.court === court.id);
   return (
     <div
       className={
@@ -36,9 +39,9 @@ function CourtTopRow({
           type="button"
           className="wq-btn wq-btn-soft px-2.5 py-1.5 text-xs"
           onClick={() => onConnect(court.id)}
-          aria-label={`Connect QR for ${court.name}`}
+          aria-label={`${access?.name ?? "Connect KitchenScore"} · ${court.name}` }
         >
-          Connect QR
+          <span className="max-w-32 truncate">{access ? (access.status === "pending" ? "Review · " : "✓ ") + access.name : "Connect QR"}</span>
         </button>
       ) : null}
       <span className={integrationEnabled ? "justify-self-end" : ""}>
@@ -142,11 +145,13 @@ function LiveCourtCard({
   court,
   integrationEnabled,
   voiceEnabled,
+  pairingReady, suspended,
   onConnect,
 }: {
   court: CourtInfo;
   integrationEnabled: boolean;
   voiceEnabled: boolean;
+  pairingReady: boolean; suspended?:Score;
   onConnect: (courtId: string) => void;
 }) {
   const { state, getPlayer, getActiveSession, completeGame, cancelGame, resolveKingQueenActivePlayerRemoval, resolveKingQueenMatch } = useWrenQue();
@@ -156,6 +161,10 @@ function LiveCourtCard({
   const [announcementMessage, setAnnouncementMessage] = useState("");
   const match = court.match;
   const session = getActiveSession(state);
+  const request=useContext(CourtConnections).find(row=>row.court===court.id);
+  const controller=request?.status==="approved"?request:undefined;
+  const held=integrationEnabled && !controller && suspended && suspended.id===match?.id?suspended:undefined;
+  const controlled=integrationEnabled && controller && !match?.kingQueenAssignmentId;
   const announcementOwner = match && session
     ? `${session.id}:${match.id}:${match.startedAt}:${match.teamA.join(",")}:${match.teamB.join(",")}`
     : "";
@@ -177,8 +186,7 @@ function LiveCourtCard({
           status={
             <span className="wq-badge wq-badge-live">
               <span className="wq-live-dot" />
-              LIVE{" "}
-              <MatchTimer startedAt={match.startedAt} className="tabular-nums" />
+              {held?<ScoreStatus score={held}/>:controlled ? <ScoreStatus score={controller.match?.id===match.id?controller.match:undefined}/> : <>LIVE{" "}<MatchTimer startedAt={match.startedAt} className="tabular-nums" /></>}
             </span>
           }
         />
@@ -234,7 +242,9 @@ function LiveCourtCard({
           />
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2">
+        {held && session && <Handoff session={session} court={court.id} score={held} onConnect={()=>onConnect(court.id)}/>}
+        {integrationEnabled && (!pairingReady || request?.status==="pending") ? <p className="mt-4 text-center text-sm text-wq-ink-soft">Checking umpire access…</p> : controlled && session ? <PikolLiveScore key={match.id} access={controller} session={session} matchId={match.id}/> : held?.status==="result_pending"?null:<>
+        {(!held || held.manual || held.status==="assigned" || held.winner!==null) && <div className="mt-4 grid grid-cols-2 gap-2">
           <button
             type="button"
             className="wq-btn wq-btn-win-a"
@@ -249,7 +259,7 @@ function LiveCourtCard({
           >
             Team B&nbsp;wins
           </button>
-        </div>
+        </div>}
 
         {!(!KING_QUEEN_AVAILABLE && (match.kingQueenTeamAId || match.kingQueenTeamBId || match.kingQueenAssignmentId)) ? <button
           type="button"
@@ -258,6 +268,8 @@ function LiveCourtCard({
         >
           Cancel game
         </button> : null}
+
+        </>}
 
         {KING_QUEEN_AVAILABLE && match.kingQueenTeamAId && match.kingQueenTeamBId ? (
           <div className="mt-3 rounded-lg border border-[#ead6b4] bg-[#fffaf0] p-3">
@@ -304,6 +316,7 @@ export default function LiveCourts() {
   const { state, getActiveSession, getCourts } = useWrenQue();
   const session = getActiveSession(state);
   const integrationEnabled = session?.pikolScoreIntegrationEnabled === true;
+  const pairing = useCourtConnections(integrationEnabled ? session : null);
   const voiceEnabled = session?.voiceMatchAnnouncerEnabled === true;
   const [qrCourtId, setQrCourtId] = useState<string | null>(null);
 
@@ -323,7 +336,9 @@ export default function LiveCourts() {
   const liveCount = courts.filter((court) => court.match).length;
 
   return (
+    <CourtConnections.Provider value={pairing.rows}>
     <section aria-labelledby="live-courts-title">
+      {integrationEnabled && pairing.error && <p role="alert">{pairing.error} Connection status may be outdated.</p>}
       <div className="mb-3 flex items-baseline justify-between gap-4">
         <h2 id="live-courts-title" className="wq-title">
           Live courts
@@ -340,6 +355,7 @@ export default function LiveCourts() {
               court={court}
               integrationEnabled={integrationEnabled}
               voiceEnabled={voiceEnabled}
+              pairingReady={pairing.ready} suspended={pairing.suspended?.find(item=>item.court===court.id)?.match}
               onConnect={setQrCourtId}
             />
           ) : (
@@ -354,12 +370,12 @@ export default function LiveCourts() {
       </div>
       {integrationEnabled && qrCourtId ? (
         <PikolQrModal
-          key={`${session.id}:${qrCourtId}`}
-          courtName={courts.find((court) => court.id === qrCourtId)?.name ?? "Court"}
-          sessionName={session.name}
+          key={`${session.id}:${qrCourtId}:${pairing.rows.find(r=>r.court===qrCourtId)?.ref ?? ""}`}
+          session={session} court={qrCourtId} update={pairing.update}
           onClose={() => setQrCourtId(null)}
         />
       ) : null}
     </section>
+    </CourtConnections.Provider>
   );
 }
