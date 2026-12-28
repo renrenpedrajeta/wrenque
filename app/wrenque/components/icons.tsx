@@ -47,6 +47,14 @@ export function PlayCircleIcon({ className }: IconProps) {
   );
 }
 
+export function PaddleIcon(props: IconProps) {
+  return base(props, <path d="M8.6 15.4c-1.7-2.1-1.8-4.6-.2-6.7l4-4.6c2-2.3 5.2-2.2 7.5.1l.7.7c2.4 2.4 2.4 5.6.1 7.6l-4.5 4c-2 1.7-4.5 1.6-6.4.2l-5 5.8a1.3 1.3 0 0 1-2-1.7z" />);
+}
+
+export function HourglassIcon(props: IconProps) {
+  return base(props, <path d="M4 2h16M4 22h16M6 2v2c0 4 2.2 6.1 6 8-3.8 1.9-6 4-6 8v2m12-20v2c0 4-2.2 6.1-6 8 3.8 1.9 6 4 6 8v2" />);
+}
+
 export function ClockIcon({ className }: IconProps) {
   return base(
     { className },

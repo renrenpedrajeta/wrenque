@@ -36,14 +36,9 @@ export default function Sidebar() {
   return (
     <aside className="wq-sidebar hidden h-dvh w-56 shrink-0 px-4 py-6 md:flex lg:w-64">
       <div className="flex items-center gap-2.5 px-2">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[linear-gradient(135deg,#8a70ff,#5a3ad9)] text-white shadow-[0_6px_16px_rgb(108_76_241/0.35)]">
-          <WrenMarkIcon className="h-5 w-5" />
-        </span>
         <div className="leading-tight">
-          <div className="text-lg font-bold tracking-tight text-white">
-            Wren<span className="text-[#a99bff]">Que</span>
-          </div>
-          <div className="font-wq-mono text-[0.625rem] uppercase tracking-[0.14em] text-[#7f88a5]">
+          <div className="wq-wordmark">WrenQue</div>
+          <div className="font-wq-mono text-[0.625rem] uppercase tracking-[0.14em] text-wq-ink-soft">
             Open play
           </div>
         </div>
@@ -82,8 +77,8 @@ export default function Sidebar() {
       <div className="mt-auto px-2">
         <div className="wq-sidebar-line" />
         <div className="mt-4 flex items-center gap-1.5 px-1">
-          <WrenMarkIcon className="h-3 w-3 text-[#7f88a5]" />
-          <span className="font-wq-mono text-[0.625rem] uppercase tracking-[0.14em] text-[#7f88a5]">
+          <WrenMarkIcon className="h-3 w-3 text-wq-ink-soft" />
+          <span className="font-wq-mono text-[0.625rem] uppercase tracking-[0.14em] text-wq-ink-soft">
             Powered by WrenLabs
           </span>
         </div>

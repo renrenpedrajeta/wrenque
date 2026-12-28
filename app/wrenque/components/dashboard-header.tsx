@@ -26,7 +26,7 @@ export default function DashboardHeader({
 
   return (
     <>
-    <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+    <header className="border-b-2 border-wq-ink pb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-[#1b2036] sm:text-3xl">
           {session ? session.name : "WrenQue Dashboard"}
@@ -53,16 +53,16 @@ export default function DashboardHeader({
         </nav>
         <div className="flex flex-wrap items-center gap-2">
           <span className="mr-1 hidden items-center gap-2 text-sm font-medium text-wq-ink-soft lg:inline-flex">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#eceef5] text-[0.7rem] font-bold text-wq-ink-soft">RP</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-wq-purple-soft text-[0.7rem] font-bold text-wq-ink-soft">RP</span>
             Local organizer
           </span>
           {session ? (
             <>
-              {session.tournament?.lifecycle !== "round-robin" && <button type="button" className="wq-btn wq-btn-ghost" onClick={tournamentRegistration ? onAddTeam : onAddPlayer}>
+              {session.tournament?.lifecycle !== "round-robin" && <button type="button" className="wq-btn wq-btn-primary" onClick={tournamentRegistration ? onAddTeam : onAddPlayer}>
                 <PlusIcon className="h-4 w-4" />
                 {tournamentRegistration ? "Add Teams" : "Add player"}
               </button>}
-              {session.tournament?.lifecycle === "round-robin" ? <span className="wq-badge wq-badge-soft">Tournament Mode</span> : <button type="button" className="wq-btn wq-btn-primary disabled:cursor-not-allowed disabled:opacity-60" onClick={onEndSession} disabled={tournamentRegistration} title={tournamentRegistration ? "Turn off Tournament Mode in Settings before ending this session." : undefined}>
+              {session.tournament?.lifecycle === "round-robin" ? <span className="wq-badge wq-badge-soft">Tournament Mode</span> : <button type="button" className="wq-btn wq-btn-ghost disabled:cursor-not-allowed disabled:opacity-60" onClick={onEndSession} disabled={tournamentRegistration} title={tournamentRegistration ? "Turn off Tournament Mode in Settings before ending this session." : undefined}>
                 <PowerIcon className="h-4 w-4" />
                 End session
               </button>}

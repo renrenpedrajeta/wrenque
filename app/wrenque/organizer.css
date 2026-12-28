@@ -1,0 +1,104 @@
+/* Organizer workspace, using the same display face and action colors as the landing page. */
+.wq-root.wq-organizer {
+  --wq-bg: #fcf8f2;
+  --wq-surface: #fffcf8;
+  --wq-surface-soft: #fbf7f1;
+  --wq-ink: #151217;
+  --wq-ink-soft: #504953;
+  --wq-ink-mute: #695f69;
+  --wq-border: #c9beca;
+  --wq-border-strong: #756c77;
+  --wq-purple: #6200d5;
+  --wq-purple-deep: #4d00ab;
+  --wq-purple-soft: #eee2fa;
+  --wq-sidebar-ink: var(--wq-ink);
+  --wq-sidebar-ink-strong: var(--wq-purple-deep);
+  --wq-sidebar-line: var(--wq-ink);
+  --wq-radius-sm: 8px;
+  --wq-radius-lg: 12px;
+  --wq-shadow-sm: none;
+  --display: "Wrenque Display", Impact, sans-serif;
+}
+
+.wq-organizer .wq-sidebar {
+  background: var(--wq-bg);
+  border-right: 2px solid var(--wq-ink);
+}
+
+.wq-organizer .wq-wordmark,
+.wq-organizer h1,
+.wq-organizer .wq-title,
+.wq-organizer #start-session-title,
+.wq-organizer .wq-summary-number {
+  font-family: var(--display);
+  font-weight: 400;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+
+.wq-organizer .wq-wordmark {
+  color: var(--wq-purple);
+  font-size: 2.75rem;
+}
+.wq-organizer h1 {
+  color: var(--wq-ink);
+  font-size: clamp(2rem, 3vw, 3rem);
+  overflow-wrap: anywhere;
+}
+.wq-organizer .wq-title,
+.wq-organizer #start-session-title { font-size: 1.65rem; }
+
+.wq-organizer .wq-nav-item { font-weight: 650; }
+.wq-organizer .wq-nav-item:hover,
+.wq-organizer .wq-nav-item[data-active="true"] {
+  background: var(--wq-purple-soft);
+  color: var(--wq-purple-deep);
+  box-shadow: none;
+}
+.wq-organizer .wq-btn { font-weight: 700; }
+.wq-organizer .wq-btn-primary { color: white; }
+.wq-organizer .wq-btn-ghost {
+  color: var(--wq-purple-deep);
+  border-color: var(--wq-purple);
+}
+.wq-organizer .wq-btn-ghost:hover,
+.wq-organizer .wq-th { background: var(--wq-purple-soft); }
+
+.wq-summary { container-type: inline-size; }
+.wq-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.4cqw, 20px);
+}
+.wq-summary-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: clamp(62px, 7cqw, 96px);
+  padding: 10px clamp(8px, 1.65cqw, 24px);
+  border-radius: 9px;
+  background: #ebdcf5;
+  font-family: var(--display);
+}
+.wq-summary-card dt {
+  display: flex;
+  align-items: center;
+  gap: clamp(5px, 1cqw, 16px);
+  font-size: clamp(14px, 2cqw, 30px);
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+.wq-summary-card svg {
+  width: clamp(20px, 3.5cqw, 50px);
+  flex-shrink: 0;
+  color: #37086b;
+}
+.wq-organizer .wq-summary-number {
+  color: var(--wq-purple);
+  font-size: clamp(27px, 4.4cqw, 62px);
+  line-height: 1;
+}
+@container (min-width: 670px) {
+  .wq-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

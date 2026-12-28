@@ -6,6 +6,7 @@ import { progress } from "@/app/wrenque/lib/tournament-play";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import SettingSwitch from "./setting-switch";
 import AppShell from "@/app/wrenque/components/app-shell";
 import { ArrowLeftIcon, CheckCircleIcon, SettingsIcon } from "@/app/wrenque/components/icons";
 import Modal from "@/app/wrenque/components/modal";
@@ -129,30 +130,24 @@ export default function SettingsScreen() {
                   {"detail" in mode ? <p className="mt-1 text-xs leading-relaxed text-wq-ink-soft">{mode.detail}</p> : null}
                 </div>
                 {mode.name in checkedModes ? (
-                  <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-wq-border bg-white px-2.5 py-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
-                    <span className="text-xs font-semibold text-wq-ink">{checkedModes[mode.name] ? "On" : "Off"}</span>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      aria-label={mode.name}
-                      checked={checkedModes[mode.name]}
-                      disabled={!session || (tournamentEnabled && mode.name !== "Round Robin / Tournament")}
-                      onChange={(event) => {
-                        if (mode.name === "Social Mixer") setSocialMixerEnabled(event.target.checked);
-                        else if (mode.name === "Lock-in Partners") setLockInPartnersEnabled(event.target.checked);
-                        else if (mode.name === "Winners vs. Losers") setWinnersVsLosersEnabled(event.target.checked);
-                        else if (event.target.checked) requestTournamentActivation();
-                        else if (session?.tournament?.lifecycle === "round-robin") {
-                          const t = session.tournament;
-                          setExitId(session.id);
-                          setReview({ snapshot: JSON.stringify(t), id: t.schedule.id, counts: progress(t.schedule, t.play) });
-                          setActivationDialog({ kind: "confirm" });
-                        }
-                        else if (session) { setReview(null); setExitId(session.id); setActivationDialog({ kind: "confirm" }); }
-                      }}
-                      className="h-5 w-9 cursor-pointer accent-[#6c4cf1] disabled:cursor-not-allowed"
-                    />
-                  </label>
+                  <SettingSwitch
+                    label={mode.name}
+                    checked={checkedModes[mode.name] === true}
+                    disabled={!session || (tournamentEnabled && mode.name !== "Round Robin / Tournament")}
+                    onChange={(checked) => {
+                      if (mode.name === "Social Mixer") setSocialMixerEnabled(checked);
+                      else if (mode.name === "Lock-in Partners") setLockInPartnersEnabled(checked);
+                      else if (mode.name === "Winners vs. Losers") setWinnersVsLosersEnabled(checked);
+                      else if (checked) requestTournamentActivation();
+                      else if (session?.tournament?.lifecycle === "round-robin") {
+                        const t = session.tournament;
+                        setExitId(session.id);
+                        setReview({ snapshot: JSON.stringify(t), id: t.schedule.id, counts: progress(t.schedule, t.play) });
+                        setActivationDialog({ kind: "confirm" });
+                      }
+                      else if (session) { setReview(null); setExitId(session.id); setActivationDialog({ kind: "confirm" }); }
+                    }}
+                  />
                 ) : (
                   <span className={`wq-badge shrink-0 ${mode.available ? "wq-badge-live" : "wq-badge-soft"}`}>
                     {mode.available ? "Available" : "Coming Soon"}
@@ -182,28 +177,19 @@ export default function SettingsScreen() {
               </div>
             </div>
 
-            <label className="flex shrink-0 cursor-pointer items-center gap-3 rounded-xl border border-wq-border bg-[#fafbfe] px-3 py-2.5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
-              <span className="text-sm font-semibold text-wq-ink">
-                {enabled ? "On" : "Off"}
-              </span>
-              <input
-                type="checkbox"
-                role="switch"
-                aria-label="KitchenScore Integration"
-                checked={enabled}
-                disabled={!session || (!enabled && (process.env.NODE_ENV !== "development" || getOperationalSyncStatus().mode !== "local"))}
-                onChange={async (event) => {
-                  const checked = event.target.checked;
-                  if (!session) return;
-                  if (checked || localStorage.getItem(ownerKey(session.id))) {
-                    try { await manageCourt(session, checked ? "enable" : "disable"); }
-                    catch { window.alert(checked ? "Local pairing is unavailable. Check the Wrenque development configuration." : "Could not disconnect umpires. Please retry."); return; }
-                  }
-                  if (getActiveSession(getSnapshot())?.id === session.id) setPikolScoreIntegrationEnabled(checked);
-                }}
-                className="h-5 w-9 cursor-pointer accent-[#6c4cf1] disabled:cursor-not-allowed"
-              />
-            </label>
+            <SettingSwitch
+              label="KitchenScore Integration"
+              checked={enabled}
+              disabled={!session || (!enabled && (process.env.NODE_ENV !== "development" || getOperationalSyncStatus().mode !== "local"))}
+              onChange={async (checked) => {
+                if (!session) return;
+                if (checked || localStorage.getItem(ownerKey(session.id))) {
+                  try { await manageCourt(session, checked ? "enable" : "disable"); }
+                  catch { window.alert(checked ? "Local pairing is unavailable. Check the Wrenque development configuration." : "Could not disconnect umpires. Please retry."); return; }
+                }
+                if (getActiveSession(getSnapshot())?.id === session.id) setPikolScoreIntegrationEnabled(checked);
+              }}
+            />
           </div>
 
           {session ? (
@@ -235,18 +221,12 @@ export default function SettingsScreen() {
             </div>
 
             <div className="flex shrink-0 flex-col items-end gap-2">
-              <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-wq-border bg-[#fafbfe] px-3 py-2.5 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
-                <span className="text-sm font-semibold text-wq-ink">{voiceEnabled ? "On" : "Off"}</span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label="Voice Match Announcer"
-                  checked={voiceEnabled}
-                  disabled={!session}
-                  onChange={(event) => setVoiceMatchAnnouncerEnabled(event.target.checked)}
-                  className="h-5 w-9 cursor-pointer accent-[#6c4cf1] disabled:cursor-not-allowed"
-                />
-              </label>
+              <SettingSwitch
+                label="Voice Match Announcer"
+                checked={voiceEnabled}
+                disabled={!session}
+                onChange={setVoiceMatchAnnouncerEnabled}
+              />
               {voiceEnabled ? (
                 <div role="group" aria-label="Announcer voice" className="flex items-center gap-2">
                   <button

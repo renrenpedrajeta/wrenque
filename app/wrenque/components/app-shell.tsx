@@ -2,11 +2,12 @@
 
 import type { ReactNode } from "react";
 
+import "../organizer.css";
 import Sidebar from "@/app/wrenque/components/sidebar";
 
 export default function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="wq-root">
+    <div className="wq-root wq-organizer">
       <div className="flex min-h-dvh">
         <Sidebar />
         <div className="min-w-0 flex-1">

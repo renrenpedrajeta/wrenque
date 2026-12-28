@@ -11,7 +11,6 @@ import KingQueenQueue from "@/app/wrenque/components/king-queen-queue";
 import LiveCourts from "@/app/wrenque/components/live-courts";
 import MatchHistory from "@/app/wrenque/components/match-history";
 import Rankings from "@/app/wrenque/components/rankings";
-import SessionNotice from "@/app/wrenque/components/session-notice";
 import SessionStatus from "@/app/wrenque/components/session-status";
 import StartSessionModal from "@/app/wrenque/components/start-session-modal";
 import SummaryCards from "@/app/wrenque/components/summary-cards";
@@ -100,7 +99,6 @@ export default function WrenQueApp({ ended }: { ended?: string } = {}) {
           <TournamentTeamsPanel onAddTeam={() => setTournamentTeamOpen(true)} />
         ) : (
         <>
-          <SessionNotice />
           <SummaryCards />
           <LiveCourts />
           <div className="grid items-start gap-6 lg:grid-cols-3">

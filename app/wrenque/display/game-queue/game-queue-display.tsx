@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import SettingSwitch from "@/app/wrenque/components/setting-switch";
 import Image from "next/image";
 import { useWrenQue } from "@/app/wrenque/hooks/use-wrenque";
 import { getCourts, getPlayer } from "@/app/wrenque/lib/store";
@@ -324,16 +325,13 @@ export default function GameQueueDisplay({ preview }: { preview: boolean }) {
             </label>
           ))}
           {(["autofocus", "flash"] as const).map((key) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={settings[key]}
-                onChange={(e) =>
-                  setSettings({ ...settings, [key]: e.target.checked })
-                }
-              />
-              {key}
-            </label>
+            <SettingSwitch
+              key={key}
+              label={key === "autofocus" ? "Autofocus" : "Flash"}
+              showLabel
+              checked={settings[key]}
+              onChange={(checked) => setSettings({ ...settings, [key]: checked })}
+            />
           ))}
         </fieldset>
       )}
